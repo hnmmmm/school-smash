@@ -141,7 +141,7 @@ $('#vwsave').onclick = async () => {
   } catch (e) { $('#vwstate').textContent = '키 확인 실패: ' + e.message; }
 };
 $('#vwclear').onclick = () => { setKey(''); vwStatus(); };
-$('#vworigin').textContent = location.origin;
+$('#vworigin').textContent = location.host;
 vwStatus();
 
 /* ---------- 지도 패널 ---------- */

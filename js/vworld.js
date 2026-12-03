@@ -25,20 +25,37 @@ function jsonp(url, ms = 15000) {
   });
 }
 
-// 위경도 상자 안의 건물 전부 (최대 3000채)
+// 키에 등록한 서비스 URL 모양(https://swkgames.com / swkgames.com / http://…)이 사람마다 달라서
+// 맞는 것을 찾을 때까지 차례로 시도하고, 찾은 것을 기억해 둔다
+const DOMAINS = () => {
+  let saved = ''; try { saved = localStorage.getItem('ss-vworld-domain') || ''; } catch (e) {}
+  return [...new Set([saved, location.origin, location.host, 'http://' + location.host, 'https://' + location.host, 'www.' + location.host].filter(Boolean))];
+};
 export async function vworldBuildings(minLat, minLon, maxLat, maxLon, key = getKey()) {
   if (!key) return null;
+  let last;
+  for (const dom of DOMAINS()) {
+    try {
+      const r = await fetchAll(minLat, minLon, maxLat, maxLon, key, dom);
+      try { localStorage.setItem('ss-vworld-domain', dom); } catch (e) {}
+      return r;
+    } catch (e) { last = e; if (e.code !== 'INCORRECT_KEY') throw e; }
+  }
+  throw last;
+}
+async function fetchAll(minLat, minLon, maxLat, maxLon, key, domain) {
   const out = [];
   for (let page = 1; page <= 3; page++) {
     const url = 'https://api.vworld.kr/req/data?service=data&version=2.0&request=GetFeature&data=LT_C_SPBD&format=json&errorFormat=json'
       + `&size=1000&page=${page}&geometry=true&attribute=true&crs=EPSG:4326`
       + `&geomFilter=BOX(${minLon},${minLat},${maxLon},${maxLat})`
-      + `&key=${encodeURIComponent(key)}&domain=${encodeURIComponent(location.origin)}`;
+      + `&key=${encodeURIComponent(key)}&domain=${encodeURIComponent(domain)}`;
     const r = (await jsonp(url)).response || {};
     if (r.status === 'NOT_FOUND') break;
     if (r.status !== 'OK') {
       const code = r.error && r.error.code;
-      throw new Error(ERR[code] || `브이월드 오류: ${(r.error && (r.error.text || code)) || '알 수 없음'}`);
+      const err = new Error(ERR[code] || `브이월드 오류: ${(r.error && (r.error.text || code)) || '알 수 없음'}`);
+      err.code = code; throw err;
     }
     const feats = (r.result && r.result.featureCollection && r.result.featureCollection.features) || [];
     for (const f of feats) {
