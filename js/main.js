@@ -1,0 +1,284 @@
+// 화면, 입력, 지도 패널, 메인 루프
+import * as THREE from 'three';
+import RAPIER from 'rapier';
+import { S } from './state.js';
+import { renderer, camera, controls, render, setQuality, Q, QUALITY, canvas } from './engine.js';
+import { dustFx, bitFx, fireFx, shake, audio } from './fx.js';
+import { buildSchool, stepPhysics, syncDyn, supportTick, groundPoint } from './school.js';
+import { WEAPONS, selectWeapon, weaponDown, weaponUp, updateWeapons, setToast, prewarm } from './weapons.js';
+import { fetchArea, parseArea, buildAt, demoSchool } from './osm.js';
+import { camTarget } from './textures.js';
+import { getKey, setKey, vworldBuildings } from './vworld.js';
+
+const $ = s => document.querySelector(s);
+const loadMsg = s => { $('#loadmsg').textContent = s; };
+
+/* ---------- 화면 ---------- */
+let toastT = 0;
+function toast(s, long) { const el = $('#toast'); el.textContent = s; el.classList.toggle('small', !!long); el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), long ? 2600 : 1100); }
+setToast(toast);
+function won(v) {
+  if (v <= 0) return '0원';
+  const eok = Math.floor(v / 1e8), man = Math.floor((v % 1e8) / 1e4);
+  return (eok ? eok.toLocaleString('ko-KR') + '억 ' : '') + (man ? man.toLocaleString('ko-KR') + '만' : '') + '원';
+}
+function updateHud() {
+  const W = S.W, p = W.broken / W.total * 100;
+  $('#pct').textContent = (p < 10 ? p.toFixed(1) : Math.floor(p)) + '%';
+  $('#pbar').style.width = p + '%';
+  $('#dmg').textContent = won(W.damage);
+}
+const tools = $('#tools');
+WEAPONS.forEach((w, i) => {
+  const b = document.createElement('button');
+  b.className = 'tool'; b.dataset.t = w.id; b.title = `${w.name} (${(i + 1) % 10})`;
+  b.innerHTML = `<span class="k">${(i + 1) % 10}</span>${w.icon}<span class="n"></span>`;
+  b.querySelector('.n').textContent = w.name;
+  b.onclick = () => pickWeapon(w.id);
+  tools.append(b);
+});
+function pickWeapon(id) {
+  selectWeapon(id);
+  document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === id));
+  const w = WEAPONS.find(x => x.id === id);
+  $('#hint').textContent = w.hint;
+  const el = tools.querySelector(`[data-t=${id}]`); if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+S.weapon = 'ball';
+function setQ(name) { setQuality(name); $('#bq').textContent = '그래픽 ' + QUALITY[name].label; }
+setQ(Q.name);
+$('#bq').onclick = () => setQ(Q.name === 'high' ? 'mid' : Q.name === 'mid' ? 'low' : 'high');
+
+/* ---------- 입력 ---------- */
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  S.keys.add(e.code);
+  if (!S.playing) return;
+  const m = /^Digit(\d)$/.exec(e.code);
+  if (m) { const i = (+m[1] + 9) % 10; if (WEAPONS[i]) pickWeapon(WEAPONS[i].id); }
+  if (e.code === 'KeyR') rebuild();
+  if (e.code === 'KeyT') toggleSlow();
+  if (e.code === 'KeyG') $('#bq').click();
+});
+addEventListener('keyup', e => S.keys.delete(e.code));
+addEventListener('blur', () => { S.keys.clear(); weaponUp(); });
+const setNdc = e => S.ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+canvas.addEventListener('pointermove', setNdc);
+let touch = null;
+canvas.addEventListener('pointerdown', e => {
+  audio(); setNdc(e);
+  if (e.pointerType === 'touch') { touch = { x: e.clientX, y: e.clientY, t: performance.now() }; const w = WEAPONS.find(x => x.id === S.weapon); if (w.hold) weaponDown(); return; }
+  if (e.button === 0) weaponDown();
+});
+addEventListener('pointerup', e => {
+  if (e.pointerType === 'touch' && touch) {
+    const moved = Math.hypot(e.clientX - touch.x, e.clientY - touch.y), quick = performance.now() - touch.t < 350;
+    touch = null; setNdc(e);
+    const w = WEAPONS.find(x => x.id === S.weapon);
+    if (w.hold) weaponUp(); else if (moved < 10 && quick) weaponDown();
+    return;
+  }
+  if (e.button === 0) weaponUp();
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+function toggleSlow() { S.slow = !S.slow; $('#bslow').classList.toggle('on', S.slow); }
+$('#bslow').onclick = toggleSlow;
+$('#breset').onclick = () => rebuild();
+$('#bpick').onclick = () => {
+  S.playing = false; weaponUp(); selectWeapon(S.weapon);
+  document.body.classList.remove('play'); $('#start').classList.remove('hide');
+  setTimeout(() => map && map.invalidateSize(), 50);
+};
+function moveCam(dt) {
+  let f = 0, s = 0;
+  if (S.keys.has('KeyW') || S.keys.has('ArrowUp')) f++;
+  if (S.keys.has('KeyS') || S.keys.has('ArrowDown')) f--;
+  if (S.keys.has('KeyD') || S.keys.has('ArrowRight')) s++;
+  if (S.keys.has('KeyA') || S.keys.has('ArrowLeft')) s--;
+  if (!f && !s) return;
+  const fw = new THREE.Vector3().subVectors(controls.target, camera.position); fw.y = 0; fw.normalize();
+  const rt = new THREE.Vector3(-fw.z, 0, fw.x), sp = camera.position.distanceTo(controls.target) * 0.9 * dt;
+  const mv = fw.multiplyScalar(f * sp).addScaledVector(rt, s * sp);
+  camera.position.add(mv); controls.target.add(mv);
+}
+
+/* ---------- 학교 세우기 ---------- */
+function build(d) {
+  $('#load').classList.remove('hide'); loadMsg(`${d.name} 짓는 중…`);
+  return new Promise(res => setTimeout(() => {
+    try { buildSchool(d); } catch (err) { console.error(err); loadMsg('짓다가 문제가 생겼어: ' + err.message); return; }
+    $('#sname').textContent = d.name + (d.auto ? ' (자동 건축)' : '');
+    $('#osm').style.display = d.osm ? 'block' : 'none';
+    updateHud();
+    $('#load').classList.add('hide');
+    res();
+  }, 40));
+}
+function rebuild() { if (S.DATA) build(S.DATA); }
+async function startPlaying(d) {
+  S.playing = true; document.body.classList.add('play'); $('#start').classList.add('hide');
+  await build(d);
+  pickWeapon(S.weapon);
+  if (d.auto) toast('지도에 건물 정보가 없어서 학교를 자동으로 지었어', true);
+  else if (d.source === 'vworld') toast('브이월드 실제 건물 윤곽과 층수로 지었어', true);
+}
+
+/* ---------- 브이월드 키 ---------- */
+function vwStatus() {
+  const k = getKey();
+  $('#vwstate').textContent = k ? '연결됨: 학교를 고르면 실제 건물을 불러와' : '키가 없으면 오픈스트리트맵 건물만 써';
+  $('#vwkey').value = k;
+  $('#vwbox').classList.toggle('on', !!k);
+}
+$('#vwsave').onclick = async () => {
+  const k = $('#vwkey').value.trim();
+  setKey(k); vwStatus();
+  if (!k) return;
+  $('#vwstate').textContent = '키 확인 중…';
+  try {
+    await vworldBuildings(37.5658, 126.9745, 37.5668, 126.9758, k);
+    $('#vwstate').textContent = '키가 잘 작동해. 이제 학교를 고르면 실제 건물을 불러와.';
+  } catch (e) { $('#vwstate').textContent = '키 확인 실패: ' + e.message; }
+};
+$('#vwclear').onclick = () => { setKey(''); vwStatus(); };
+$('#vworigin').textContent = location.origin;
+vwStatus();
+
+/* ---------- 지도 패널 ---------- */
+let map = null, layer = null, pending = null, marker = null, lastClick = null;
+function info(s, err) { const el = $('#info'); el.textContent = s; el.classList.toggle('err', !!err); }
+let vwErr = '';
+async function loadAt(la, lo, name) {
+  $('#go').disabled = true; $('#here').hidden = true; pending = null; lastClick = { la, lo, name, els: null, vw: null };
+  const key = getKey();
+  info(key ? '학교와 주변 동네를 불러오는 중… (브이월드 실제 건물 포함)' : '학교와 주변 동네를 불러오는 중…');
+  if (map) { if (marker) marker.remove(); marker = L.marker([la, lo]).addTo(map); }
+  const [o, v] = await Promise.allSettled([
+    fetchArea(la, lo, info),
+    key ? vworldBuildings(la - 0.0036, lo - 0.0045, la + 0.0036, lo + 0.0045, key) : Promise.resolve(null),
+  ]);
+  const els = o.status === 'fulfilled' ? o.value : [];
+  const vw = v.status === 'fulfilled' ? v.value : null;
+  vwErr = v.status === 'rejected' ? v.reason.message : '';
+  if (o.status === 'rejected' && !vw) {
+    info('지도 서버가 응답하지 않아. 여기에 학교를 새로 지을 수도 있어.', true);
+    $('#here').hidden = false; return;
+  }
+  lastClick.els = els; lastClick.vw = vw;
+  const d = parseArea(els, la, lo, name, vw);
+  if (d.noSchool) {
+    info('여기엔 지도에 등록된 학교가 없어. 이 자리에 학교를 지을 수 있어.' + (vwErr ? ` (브이월드: ${vwErr})` : ''), true);
+    $('#here').hidden = false; return;
+  }
+  show(d);
+}
+function show(d) {
+  pending = d;
+  if (map && d.toLL) {
+    if (layer) layer.remove();
+    const col = d.source === 'vworld' ? '#1e88e5' : d.auto ? '#ff9800' : '#e53935';
+    const polys = d.buildings.map(b => L.polygon(b.ring.map(([x, z]) => d.toLL(x, z)), { color: col, weight: 2, dashArray: d.auto ? '5 4' : null, fillOpacity: 0.35 }).bindTooltip(`${b.levels}층`));
+    layer = L.featureGroup(polys).addTo(map);
+    map.fitBounds(layer.getBounds(), { padding: [24, 24], maxZoom: 18 });
+  }
+  const top = Math.max(...d.buildings.map(b => b.levels));
+  const src = d.source === 'vworld' ? '실제 건물(브이월드)' : d.auto ? '건물 정보가 없어 자동 배치' : '건물: 오픈스트리트맵';
+  info(`${d.name} · 건물 ${d.buildings.length}개 · 최고 ${top}층 · ${src} · 주변 건물 ${d.city.buildings.length}채` + (vwErr ? ` · 브이월드 실패: ${vwErr}` : ''), !!vwErr);
+  $('#go').disabled = false;
+}
+async function search(q) {
+  const box = $('#results'); box.innerHTML = ''; info('찾는 중…');
+  let list = [];
+  const add = arr => { for (const x of arr) if (!list.some(y => Math.abs(y.lat - x.lat) < 0.0008 && Math.abs(y.lon - x.lon) < 0.0008)) list.push(x); };
+  const tries = [q];
+  if (!/학교|초|중|고|대/.test(q)) tries.push(q + ' 학교');
+  for (const t of tries) {
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&countrycodes=kr&accept-language=ko&q=${encodeURIComponent(t)}`);
+      if (r.ok) add((await r.json()).map(x => ({ name: x.name || x.display_name.split(',')[0], sub: x.display_name.split(',').slice(1, 5).join(','), lat: +x.lat, lon: +x.lon, school: x.type === 'school' })));
+    } catch (e) {}
+  }
+  try {
+    const r = await fetch(`https://photon.komoot.io/api/?limit=10&bbox=124,33,132,39&q=${encodeURIComponent(q)}`);
+    if (r.ok) add((await r.json()).features.map(f => ({ name: f.properties.name || q, sub: [f.properties.state, f.properties.city, f.properties.district].filter(Boolean).join(' '), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], school: f.properties.osm_value === 'school' })));
+  } catch (e) {}
+  list.sort((a, b) => (b.school - a.school) || (b.name.includes(q) - a.name.includes(q)));
+  if (!list.length) return info('검색 결과가 없어. 지도에서 학교 자리를 직접 클릭해 봐.', true);
+  info(`${list.length}곳 찾았어. 골라 줘.`);
+  for (const x of list.slice(0, 10)) {
+    const b = document.createElement('button'); b.type = 'button';
+    const t = document.createElement('div'); t.textContent = x.name;
+    const s = document.createElement('small'); s.textContent = x.sub;
+    b.append(t, s);
+    b.onclick = () => { box.innerHTML = ''; if (map) map.setView([x.lat, x.lon], 17); loadAt(x.lat, x.lon, x.name); };
+    box.append(b);
+  }
+}
+$('#sform').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) search(q); });
+$('#go').onclick = () => { if (pending) { audio(); startPlaying(pending); } };
+$('#here').onclick = () => {
+  if (!lastClick) return;
+  const nm = lastClick.name || $('#dname').value.trim() || '우리 학교';
+  const d = buildAt(lastClick.els, lastClick.la, lastClick.lo, nm, lastClick.vw);
+  show(d);
+  $('#here').hidden = true;
+};
+$('#demo').onclick = () => { audio(); startPlaying(demoSchool($('#dname').value.trim() || '우리 학교')); };
+try {
+  map = L.map('map').setView([37.5665, 126.978], 12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap 기여자' }).addTo(map);
+  map.on('click', e => loadAt(+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)));
+} catch (e) { $('#map').textContent = '지도를 불러오지 못했어.'; }
+
+/* ---------- 메인 루프 ---------- */
+let last = performance.now(), acc = 0, hudT = 0;
+const lastShake = new THREE.Vector3(), mg = new THREE.Vector3();
+const perf = { sum: 0, n: 0 };
+function tick(real) {
+  const dt = real * (S.slow ? 0.25 : 1);
+  S.clock += dt;
+  if (S.W) {
+    S.mouseG = groundPoint(mg) ? mg : null;
+    if (S.playing) moveCam(real);
+    updateWeapons(dt, real);
+    acc += real; let steps = 0;
+    while (acc >= 1 / 60 && steps < 2) { stepPhysics(); acc -= 1 / 60; steps++; }
+    if (steps === 2) acc = 0;
+    syncDyn();
+    supportTick(dt, toast);
+    hudT += real; if (hudT > 0.2 && S.playing) { hudT = 0; updateHud(); }
+  }
+  dustFx.update(dt); bitFx.update(dt); fireFx.update(dt);
+  camera.position.sub(lastShake);
+  controls.autoRotate = !S.playing; controls.autoRotateSpeed = 0.5;
+  controls.update();
+  camTarget.value.copy(controls.target);
+  shake.v = Math.min(shake.v, 2.5) * Math.exp(-real * 5);
+  lastShake.set((Math.random() - 0.5) * shake.v, (Math.random() - 0.5) * shake.v, (Math.random() - 0.5) * shake.v);
+  camera.position.add(lastShake);
+  render();
+}
+function loop(now) {
+  requestAnimationFrame(loop);
+  const gap = (now - last) / 1000; last = now;
+  // 느린 컴퓨터면 그래픽을 자동으로 한 단계 낮춘다 (창이 숨겨져 멈춘 시간은 빼고)
+  if (S.playing && gap < 0.2) {
+    perf.sum += gap; perf.n++;
+    if (perf.n >= 120) {
+      const avg = perf.sum / perf.n; perf.sum = perf.n = 0;
+      if (avg > 0.036 && Q.name !== 'low') { const nx = Q.name === 'high' ? 'mid' : 'low'; setQ(nx); toast(`느려서 그래픽을 '${QUALITY[nx].label}'(으)로 낮췄어 · G로 바꿀 수 있어`, true); }
+    }
+  }
+  tick(Math.min(0.05, gap));
+}
+
+window.__game = { get W() { return S.W; }, S, tick, build, demoSchool, parseArea, buildAt, fetchArea, startPlaying, show, pickWeapon, camera };
+loadMsg('물리 엔진 준비 중…');
+await RAPIER.init();
+loadMsg('기본 학교 짓는 중…');
+await build(demoSchool('우리 학교'));
+loadMsg('무기 준비 중…'); $('#load').classList.remove('hide');
+await new Promise(r => setTimeout(r, 30));
+prewarm(render);
+$('#load').classList.add('hide');
+requestAnimationFrame(loop);

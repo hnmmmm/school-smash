@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>학교 부수기 시뮬레이터</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+ "rapier":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/+esm"
+}}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="load"><div class="h">학교 짓는 중…</div><small id="loadmsg">불러오는 중…</small></div>
+
+<section id="start" class="hide-on-load">
+  <h1 class="h">우리 학교<br><b>부수기</b> 시뮬레이터</h1>
+  <p>지도에서 학교를 찾으면 실제 건물 모양 그대로 3D로 세우고, 주변 동네까지 만들어. 아무도 없는 주말이니까 마음껏 부숴도 돼.</p>
+  <form class="row" id="sform">
+    <input id="q" placeholder="학교 이름 (예: 방산중학교)" autocomplete="off">
+    <button class="btn" type="submit">찾기</button>
+  </form>
+  <details id="vwbox">
+    <summary>실제 건물 불러오기 (브이월드 키)</summary>
+    <p class="small">국토교통부 브이월드의 전국 건물 데이터로 우리 학교 진짜 윤곽과 층수를 불러와. 키는 vworld.kr에서 무료로 받고, 서비스 URL에 <b id="vworigin"></b> 를 등록해 줘.</p>
+    <div class="row">
+      <input id="vwkey" placeholder="브이월드 인증키 붙여넣기" autocomplete="off" spellcheck="false">
+      <button class="btn" type="button" id="vwsave">저장</button>
+    </div>
+    <div class="row between"><small id="vwstate"></small><button class="link" type="button" id="vwclear">키 지우기</button></div>
+  </details>
+  <div id="results"></div>
+  <div id="map"></div>
+  <div id="info">지도에서 학교 운동장이나 건물을 클릭해도 돼.</div>
+  <button class="btn ghost" id="here" hidden>이 자리에 학교 짓기</button>
+  <button class="btn go" id="go" disabled>이 학교 부수러 가기</button>
+  <div class="sep">또는</div>
+  <div class="row">
+    <input id="dname" placeholder="학교 이름" value="우리 학교">
+    <button class="btn ghost" id="demo">기본 학교로 시작</button>
+  </div>
+  <div class="tray"></div>
+</section>
+
+<div id="hud" class="ingame">
+  <div class="name h" id="sname">우리 학교</div>
+  <div class="bar"><i id="pbar"></i></div>
+  <div class="stat"><span>파괴율</span><b id="pct">0%</b></div>
+  <div class="stat"><span>피해액</span><b id="dmg">0원</b></div>
+</div>
+<div id="top" class="ingame">
+  <button class="btn" id="bq">그래픽 높음</button>
+  <button class="btn" id="bslow">슬로모션 T</button>
+  <button class="btn" id="breset">다시 세우기 R</button>
+  <button class="btn" id="bpick">학교 고르기</button>
+</div>
+<div id="dock" class="ingame">
+  <div id="hint"></div>
+  <div id="tools"></div>
+</div>
+<div id="help" class="ingame">우클릭 드래그: 회전 · Shift+우클릭: 이동<br>휠: 확대 · WASD: 카메라 이동 · G: 그래픽</div>
+<div id="osm" style="display:none">지도 데이터 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 기여자</div>
+<div id="toast" class="h"></div>
+
+<script>
+addEventListener('error', e => { const m = document.getElementById('loadmsg'); if (m) m.textContent = '오류: ' + (e.message || e.error); });
+addEventListener('unhandledrejection', e => { const m = document.getElementById('loadmsg'); if (m) m.textContent = '오류: ' + (e.reason && e.reason.message || e.reason); });
+</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
