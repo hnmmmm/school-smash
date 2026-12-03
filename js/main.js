@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import RAPIER from 'rapier';
 import { S } from './state.js';
 import { renderer, camera, controls, render, setQuality, Q, QUALITY, canvas } from './engine.js';
-import { dustFx, bitFx, fireFx, shake, audio } from './fx.js';
+import { dustFx, bitFx, fireFx, shake, audio, hit, tone } from './fx.js';
 import { buildSchool, stepPhysics, syncDyn, supportTick, groundPoint } from './school.js';
-import { WEAPONS, selectWeapon, weaponDown, weaponUp, updateWeapons, setToast, prewarm } from './weapons.js';
+import { WEAPONS, selectWeapon, weaponDown, weaponUp, updateWeapons, setToast, prewarm, cdLeft } from './weapons.js';
+import { E, SKILLS, skillCost } from './economy.js';
 import { fetchArea, parseArea, buildAt, demoSchool } from './osm.js';
 import { camTarget } from './textures.js';
-import { getKey, setKey, vworldBuildings } from './vworld.js';
+import { getKey, setKey, savedKey, vworldBuildings } from './vworld.js';
 
 const $ = s => document.querySelector(s);
 const loadMsg = s => { $('#loadmsg').textContent = s; };
@@ -22,29 +23,107 @@ function won(v) {
   const eok = Math.floor(v / 1e8), man = Math.floor((v % 1e8) / 1e4);
   return (eok ? eok.toLocaleString('ko-KR') + '억 ' : '') + (man ? man.toLocaleString('ko-KR') + '만' : '') + '원';
 }
+const pctNow = () => S.W ? S.W.broken / S.W.total * 100 : 0;
+let cleared = false;
 function updateHud() {
-  const W = S.W, p = W.broken / W.total * 100;
+  const W = S.W, p = pctNow();
   $('#pct').textContent = (p < 10 ? p.toFixed(1) : Math.floor(p)) + '%';
   $('#pbar').style.width = p + '%';
+  $('#pbar').parentElement.classList.toggle('done', p >= 90);
   $('#dmg').textContent = won(W.damage);
+  $('#coins').textContent = E.coins.toLocaleString('ko-KR');
+  const can = p >= 90;
+  $('#breset').disabled = !can;
+  $('#breset').textContent = can ? '다시 세우기 R' : `다시 세우기 (90%부터)`;
+  // 90%를 처음 넘기면 완파 처리: 보너스 코인 + 방산중학교 횟수
+  if (can && !cleared && S.playing) {
+    cleared = true;
+    const bonus = E.clearBonus; E.add(bonus);
+    const unlocked = E.clear(S.DATA.name);
+    toast(`완파! +${bonus.toLocaleString('ko-KR')}코인`, true);
+    if (unlocked) setTimeout(() => toast('비밀 무기 해금: 제육볶음의 독가스 살포!!', true), 2800);
+    refreshTools();
+  }
+  refreshTools(true);
 }
+
+/* ---------- 무기 막대 (상점 겸용) ---------- */
 const tools = $('#tools');
-WEAPONS.forEach((w, i) => {
+const tier = w => w.secret ? 'secret' : w.price >= 15000 ? 'legend' : w.price >= 5000 ? 'epic' : w.price >= 1000 ? 'rare' : 'common';
+const LOCK = '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>';
+WEAPONS.forEach(w => {
   const b = document.createElement('button');
-  b.className = 'tool'; b.dataset.t = w.id; b.title = `${w.name} (${(i + 1) % 10})`;
-  b.innerHTML = `<span class="k">${(i + 1) % 10}</span>${w.icon}<span class="n"></span>`;
-  b.querySelector('.n').textContent = w.name;
-  b.onclick = () => pickWeapon(w.id);
+  b.className = 'tool ' + tier(w); b.dataset.t = w.id;
+  b.innerHTML = `<span class="k"></span><span class="ic">${w.icon}${LOCK}</span><span class="n"></span><span class="pr"></span><i class="cd"></i>`;
+  b.onclick = () => clickTool(w);
   tools.append(b);
 });
+let armed = null, armT = 0;
+function clickTool(w) {
+  if (w.secret && !E.owns(w.id)) { toast(`방산중학교를 10번 완파하면 열려 (${E.bangsan}/10)`, true); return; }
+  if (!E.owns(w.id)) {
+    if (E.coins < w.price) { toast(`${(w.price - E.coins).toLocaleString('ko-KR')}코인 더 모아야 해`, true); return; }
+    if (armed !== w.id || performance.now() - armT > 3000) { armed = w.id; armT = performance.now(); toast(`한 번 더 누르면 ${w.price.toLocaleString('ko-KR')}코인으로 구매`, true); return; }
+    armed = null;
+    if (E.buy(w.id, w.price)) { toast(`${w.name} 구매!`); tone(600, 1200, 0.25, 0.2, 'triangle'); refreshTools(); updateHud(); }
+    return;
+  }
+  pickWeapon(w.id);
+}
+function ownedList() { return WEAPONS.filter(w => E.owns(w.id)); }
+function refreshTools(cdOnly) {
+  const owned = ownedList();
+  for (const b of tools.children) {
+    const w = WEAPONS.find(x => x.id === b.dataset.t), own = E.owns(w.id);
+    const c = cdLeft(w.id);
+    b.querySelector('.cd').style.setProperty('--p', (c.frac * 100).toFixed(1) + '%');
+    b.classList.toggle('hold', !!c.hold);
+    if (cdOnly) continue;
+    b.classList.toggle('locked', !own);
+    b.classList.toggle('afford', !own && !w.secret && E.coins >= w.price);
+    const i = owned.indexOf(w);
+    b.querySelector('.k').textContent = own && i < 10 ? (i + 1) % 10 : '';
+    b.querySelector('.n').textContent = w.secret && !own ? '???' : w.name;
+    b.querySelector('.pr').textContent = own ? '' : w.secret ? `방산중 ${E.bangsan}/10` : w.price.toLocaleString('ko-KR');
+    b.title = w.secret && !own ? '비밀 무기' : `${w.name} · 쿨타임 ${w.cd ? w.cd + '초' : '없음'}${w.holdMax ? ` · 최대 ${w.holdMax}초 사용` : ''}`;
+  }
+}
 function pickWeapon(id) {
+  if (!E.owns(id)) return;
   selectWeapon(id);
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.t === id));
   const w = WEAPONS.find(x => x.id === id);
-  $('#hint').textContent = w.hint;
+  $('#hint').textContent = w.hint + (w.cd ? ` · 쿨타임 ${(w.cd * E.cdMul).toFixed(1)}초` : '');
   const el = tools.querySelector(`[data-t=${id}]`); if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 S.weapon = 'ball';
+refreshTools();
+
+/* ---------- 스킬 트리 ---------- */
+function renderSkills() {
+  const box = $('#skillgrid'); box.innerHTML = '';
+  $('#skcoins').textContent = E.coins.toLocaleString('ko-KR');
+  for (const br of ['수익', '파괴']) {
+    const col = document.createElement('div'); col.className = 'branch';
+    const h = document.createElement('h3'); h.className = 'h'; h.textContent = br === '수익' ? '수익 갈래' : '파괴 갈래'; col.append(h);
+    for (const sk of SKILLS.filter(s => s.branch === br)) {
+      const l = E.lvl(sk.id), state = E.canSkill(sk);
+      const n = document.createElement('button'); n.type = 'button'; n.className = 'node ' + state;
+      const pips = Array.from({ length: sk.max }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('');
+      n.innerHTML = `<b></b><span class="pips">${pips}</span><small class="now"></small><small class="next"></small><span class="cost"></span>`;
+      n.querySelector('b').textContent = sk.name;
+      n.querySelector('.now').textContent = l ? '지금: ' + sk.desc(l) : '아직 안 찍음';
+      n.querySelector('.next').textContent = l < sk.max ? '다음: ' + sk.desc(l + 1) : '';
+      n.querySelector('.cost').textContent = state === 'max' ? '최대' : state === 'locked' ? `${SKILLS.find(s => s.id === sk.req[0]).name} Lv${sk.req[1]} 필요` : `${skillCost(sk, l).toLocaleString('ko-KR')}코인`;
+      n.onclick = () => { if (E.buySkill(sk)) { tone(500, 1000, 0.2, 0.2, 'triangle'); renderSkills(); updateHud(); refreshTools(); } else if (state === 'poor') toast('코인이 모자라', false); };
+      col.append(n);
+    }
+    box.append(col);
+  }
+}
+function openSkills(open) { $('#skills').hidden = !open; if (open) renderSkills(); }
+$('#bskill').onclick = () => openSkills($('#skills').hidden);
+$('#skclose').onclick = () => openSkills(false);
 function setQ(name) { setQuality(name); $('#bq').textContent = '그래픽 ' + QUALITY[name].label; }
 setQ(Q.name);
 $('#bq').onclick = () => setQ(Q.name === 'high' ? 'mid' : Q.name === 'mid' ? 'low' : 'high');
@@ -54,9 +133,12 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   S.keys.add(e.code);
   if (!S.playing) return;
-  const m = /^Digit(\d)$/.exec(e.code);
-  if (m) { const i = (+m[1] + 9) % 10; if (WEAPONS[i]) pickWeapon(WEAPONS[i].id); }
-  if (e.code === 'KeyR') rebuild();
+  const m = /^Digit(\d)$/.exec(e.code), own = ownedList();
+  if (m) { const i = (+m[1] + 9) % 10; if (own[i]) pickWeapon(own[i].id); }
+  if (e.code === 'BracketLeft' || e.code === 'BracketRight') { const i = own.findIndex(w => w.id === S.weapon), n = own.length; pickWeapon(own[(i + (e.code === 'BracketRight' ? 1 : -1) + n) % n].id); }
+  if (e.code === 'KeyK') openSkills($('#skills').hidden);
+  if (e.code === 'Escape') openSkills(false);
+  if (e.code === 'KeyR' && pctNow() >= 90) rebuild();
   if (e.code === 'KeyT') toggleSlow();
   if (e.code === 'KeyG') $('#bq').click();
 });
@@ -68,7 +150,7 @@ let touch = null;
 canvas.addEventListener('pointerdown', e => {
   audio(); setNdc(e);
   if (e.pointerType === 'touch') { touch = { x: e.clientX, y: e.clientY, t: performance.now() }; const w = WEAPONS.find(x => x.id === S.weapon); if (w.hold) weaponDown(); return; }
-  if (e.button === 0) weaponDown();
+  if (e.button === 0 && weaponDown() === 'cooldown') { const c = cdLeft(S.weapon); toast(`쿨타임 ${c.left.toFixed(1)}초`); }
 });
 addEventListener('pointerup', e => {
   if (e.pointerType === 'touch' && touch) {
@@ -83,7 +165,7 @@ addEventListener('pointerup', e => {
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 function toggleSlow() { S.slow = !S.slow; $('#bslow').classList.toggle('on', S.slow); }
 $('#bslow').onclick = toggleSlow;
-$('#breset').onclick = () => rebuild();
+$('#breset').onclick = () => { if (pctNow() >= 90) rebuild(); };
 $('#bpick').onclick = () => {
   S.playing = false; weaponUp(); selectWeapon(S.weapon);
   document.body.classList.remove('play'); $('#start').classList.remove('hide');
@@ -107,6 +189,7 @@ function build(d) {
   $('#load').classList.remove('hide'); loadMsg(`${d.name} 짓는 중…`);
   return new Promise(res => setTimeout(() => {
     try { buildSchool(d); } catch (err) { console.error(err); loadMsg('짓다가 문제가 생겼어: ' + err.message); return; }
+    cleared = false; S.coinTick = 0;
     $('#sname').textContent = d.name + (d.auto ? ' (자동 건축)' : '');
     $('#osm').style.display = d.osm ? 'block' : 'none';
     updateHud();
@@ -125,10 +208,10 @@ async function startPlaying(d) {
 
 /* ---------- 브이월드 키 ---------- */
 function vwStatus() {
-  const k = getKey();
-  $('#vwstate').textContent = k ? '연결됨: 학교를 고르면 실제 건물을 불러와' : '키가 없으면 오픈스트리트맵 건물만 써';
+  const k = savedKey();
+  $('#vwstate').textContent = k ? '내 키 사용 중: 학교를 고르면 실제 건물을 불러와' : '사이트 기본 키 사용 중 (따로 넣을 필요 없어)';
   $('#vwkey').value = k;
-  $('#vwbox').classList.toggle('on', !!k);
+  $('#vwbox').classList.add('on');
 }
 $('#vwsave').onclick = async () => {
   const k = $('#vwkey').value.trim();
@@ -230,23 +313,43 @@ try {
   map.on('click', e => loadAt(+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)));
 } catch (e) { $('#map').textContent = '지도를 불러오지 못했어.'; }
 
+/* ---------- 타격감: 코인 숫자 튀어오르기, 화면 번쩍 ---------- */
+const PV = new THREE.Vector3();
+function pop(text, at) {
+  PV.copy(at).project(camera);
+  if (PV.z > 1) return;
+  const el = document.createElement('div'); el.className = 'pop h'; el.textContent = text;
+  el.style.left = ((PV.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - PV.y) / 2 * innerHeight) + 'px';
+  $('#pops').append(el); setTimeout(() => el.remove(), 1000);
+}
+hit.flash = a => { const f = $('#flash'); f.style.transition = 'none'; f.style.opacity = a; requestAnimationFrame(() => { f.style.transition = 'opacity .35s'; f.style.opacity = 0; }); };
+
 /* ---------- 메인 루프 ---------- */
 let last = performance.now(), acc = 0, hudT = 0;
 const lastShake = new THREE.Vector3(), mg = new THREE.Vector3();
 const perf = { sum: 0, n: 0 };
+let popT = 0;
 function tick(real) {
-  const dt = real * (S.slow ? 0.25 : 1);
+  // 히트스톱: 큰 한 방이 들어가면 아주 잠깐 세상이 멈칫한다
+  let stop = false;
+  if (hit.stop > 0) { hit.stop -= real; stop = true; }
+  const dt = real * (S.slow ? 0.25 : 1) * (stop ? 0.06 : 1);
   S.clock += dt;
   if (S.W) {
     S.mouseG = groundPoint(mg) ? mg : null;
     if (S.playing) moveCam(real);
     updateWeapons(dt, real);
-    acc += real; let steps = 0;
-    while (acc >= 1 / 60 && steps < 2) { stepPhysics(); acc -= 1 / 60; steps++; }
-    if (steps === 2) acc = 0;
+    if (!stop) {
+      acc += real; let steps = 0;
+      while (acc >= 1 / 60 && steps < 2) { stepPhysics(); acc -= 1 / 60; steps++; }
+      if (steps === 2) acc = 0;
+    }
     syncDyn();
     supportTick(dt, toast);
     hudT += real; if (hudT > 0.2 && S.playing) { hudT = 0; updateHud(); }
+    if (S.playing) refreshTools(true);
+    popT += real;
+    if (popT > 0.35) { popT = 0; if (S.coinTick > 0 && S.playing) { pop(`+${S.coinTick.toLocaleString('ko-KR')}`, hit.at); S.coinTick = 0; } }
   }
   dustFx.update(dt); bitFx.update(dt); fireFx.update(dt);
   camera.position.sub(lastShake);

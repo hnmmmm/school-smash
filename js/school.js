@@ -4,8 +4,10 @@ import RAPIER from 'rapier';
 import { S, rnd, polyArea, inside, clamp } from './state.js';
 import { scene, frame as frameCamera, camera } from './engine.js';
 import { T, boxMapped, windowMapped } from './textures.js';
-import { dust, shards, crash, glassSfx, shake, clearDecals, dustFx, bitFx, fireFx, sparks, COL } from './fx.js';
+import { dust, shards, crash, glassSfx, shake, clearDecals, dustFx, bitFx, fireFx, sparks, COL, impact } from './fx.js';
+const CHIP = [new THREE.Color(0xb7b0a4), new THREE.Color(0x8f877b), new THREE.Color(0xa4553c)];
 import { buildCity, knockTrees } from './city.js';
+import { E } from './economy.js';
 
 const ST = 0.32, T_ = 0.4, MAXC = 60, BUDGET = 6800;
 // 종류별 내구도. armor = 파편이 부딪혀도 이 정도 충격까지는 안 깨짐
@@ -132,7 +134,31 @@ function genBlocks(data, bw, tile) {
       }
     }
   });
+  // 교문: 벽돌 기둥 두 개 + 학교 이름 현판
+  const G = data.gate;
+  if (G) {
+    const q = qY(Math.atan2(-G.dz, G.dx)), half = G.w / 2 + 0.7;
+    for (const s of [-1, 1]) out.push(mk('col', 'brick', G.x + G.dx * half * s, 2, G.z + G.dz * half * s, 0.7, 2, 0.7, q, C(0xffffff), [s * half, 2]));
+    const beam = mk('wall', 'panel', G.x, 4.4, G.z, half + 0.7, 0.4, 0.45, q, C(0x27303b), [0, 0]);
+    beam.gate = true; out.push(beam);
+  }
   return out;
+}
+function signTexture(name) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 96;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1d2b4a'; g.fillRect(0, 0, 1024, 96);
+  g.strokeStyle = '#c9a54a'; g.lineWidth = 6; g.strokeRect(6, 6, 1012, 84);
+  g.fillStyle = '#f2d27a'; g.font = '700 58px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(name, 512, 50, 960);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+function updateSign() {
+  const s = S.W.sign; if (!s) return;
+  const b = s.block;
+  if (b.state === 2) { s.grp.visible = false; return; }
+  s.grp.position.set(b.x, b.y, b.z); s.grp.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w);
 }
 
 /* ---------- 세계 만들기 ---------- */
@@ -183,6 +209,19 @@ export function buildSchool(data) {
     list.forEach((b, i) => { b.mesh = m; b.idx = i; place(b, b.x, b.y, b.z, b.q); m.setColorAt(i, b.tint); });
     if (!list.length) hide({ mesh: m, idx: 0 }); else m.instanceColor.needsUpdate = true;
     W.mesh[k] = m; group.add(m);
+  }
+
+  // 교문 현판 (현판이 붙은 블록을 따라 움직인다)
+  const gb2 = blocks.find(b => b.gate);
+  if (gb2) {
+    const mat = new THREE.MeshStandardMaterial({ map: signTexture(data.name), roughness: 0.5, metalness: 0.2 });
+    const grp = new THREE.Group();
+    for (const s of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(gb2.hx * 2 - 0.4, 0.62), mat);
+      p.position.z = s * (gb2.hz + 0.02); if (s < 0) p.rotation.y = Math.PI; grp.add(p);
+    }
+    group.add(grp); W.sign = { grp, block: gb2 };
+    updateSign();
   }
 
   // 충돌체, 공간 해시
@@ -250,8 +289,9 @@ export function release(b, vx, vy, vz, vaporize) {
   W.colMap.delete(b.collider.handle);
   W.world.removeCollider(b.collider, false);
   b.collider = null;
-  if (b.state === 0) { W.broken++; W.damage += b.value; W.dirty = true; }
+  if (b.state === 0) { W.broken++; W.damage += b.value; W.dirty = true; E.earnWon(b.value); }
   if (b.kind === 'glass' || vaporize) { b.state = 2; hide(b); if (b.kind === 'glass') shards(b); return true; }
+  for (let i = 0; i < 3; i++) bitFx.emit(b.x + rnd(b.hx), b.y + rnd(b.hy), b.z + rnd(b.hz), vx * 0.5 + rnd(3), Math.abs(vy) * 0.3 + Math.random() * 3, vz * 0.5 + rnd(3), CHIP[i], 1 + Math.random(), 9.8);
   b.state = 1;
   const body = W.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(b.x, b.y, b.z).setRotation(b.q)
     .setLinvel(vx, vy, vz).setAngvel({ x: rnd(1.5), y: rnd(1.5), z: rnd(1.5) }).setAngularDamping(0.3));
@@ -286,6 +326,7 @@ export function wakeNear(p, r) {
 }
 // 둥근 범위 피해. opts: power(밀어내는 힘), bias(추가 속도), cyl(높이 무시하는 원통), vaporize
 export function damageAt(p, r, dmg, opts = {}) {
+  r *= E.radMul; dmg *= E.dmgMul;
   const power = opts.power ?? 6, bias = opts.bias || { x: 0, y: 0, z: 0 };
   let n = 0, glass = 0;
   for (const b of queryBlocks(p, r + 2)) {
@@ -301,7 +342,7 @@ export function damageAt(p, r, dmg, opts = {}) {
     }
   }
   if (glass) glassSfx();
-  if (n) wakeNear(p, r + 8);
+  if (n) { wakeNear(p, r + 8); impact(p, n); }
   knockTrees(p, r * 1.1, opts.bias);
   return n;
 }
@@ -356,6 +397,7 @@ export function syncDyn() {
     W.dyn[alive++] = b;
   }
   W.dyn.length = alive;
+  updateSign();
 }
 function freeze(b) {
   const W = S.W;
@@ -377,7 +419,9 @@ export function supportTick(dt, toast) {
   supportDist();
   const d = W.dist, fall = [];
   for (const b of W.blocks) if (b.state === 0 && d[b.i] > b.allow) fall.push(b);
+  S.collapsing = true;
   for (const b of fall) release(b, rnd(0.6), -0.5, rnd(0.6));
+  S.collapsing = false;
   if (fall.length) {
     if (fall.length > 50) { for (const b of W.dyn) if (b.state === 1) b.body.wakeUp(); }
     else for (const b of fall) wakeNear(b, 5);

@@ -8,16 +8,11 @@ import { damageAt, queryBlocks, hurt, removeDyn, castPick, groundPoint, wakeNear
 import { knockTrees } from './city.js';
 import { dust, sparks, COL, shake, crash, tone, noise, loop, decal, fireFx, dustFx, glassSfx } from './fx.js';
 
-const FX = [];            // 진행 중인 효과들 { update(dt) → 계속이면 true, dispose() }
+import { FX, WARM, g, camFlat, std, toastFn, setToast, forEachDyn, push, mlight, flash, llight } from './wcore.js';
+import { MORE } from './weapons2.js';
+import { E } from './economy.js';
+export { setToast };
 const V = new THREE.Vector3(), V2 = new THREE.Vector3();
-const g = () => S.W.group;
-const camFlat = p => { let dx = camera.position.x - p.x, dz = camera.position.z - p.z; const d = Math.hypot(dx, dz) || 1; return [dx / d, dz / d]; };
-const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, ...o });
-export let toastFn = () => {};
-export function setToast(f) { toastFn = f; }
-
-function forEachDyn(fn) { for (const b of S.W.dyn) if (b.state === 1) fn(b); }
-function push(b, x, y, z, dt) { const m = b.body.mass(); b.body.applyImpulse({ x: x * m * dt, y: y * m * dt, z: z * m * dt }, true); }
 
 /* 1. 쇠구슬 ------------------------------------------------------------- */
 const ROPE = 16, BALL_R = 2.4;
@@ -121,10 +116,6 @@ function swingHammer(hit) {
 /* 3. 운석 --------------------------------------------------------------- */
 const rockMat = std(0x4a3c33, { emissive: 0x7a2a00, roughness: 1, flatShading: true });
 const glowMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-const mlight = new THREE.PointLight(0xff8a2a, 0, 150, 1.5); scene.add(mlight);
-const flash = new THREE.PointLight(0xffa040, 0, 300, 1.4); scene.add(flash);
-// 조명 개수가 바뀌면 모든 재질이 다시 컴파일돼서 화면이 멈추므로, 레이저 조명도 미리 만들어 둔다
-const llight = new THREE.PointLight(0x7fe7ff, 0, 60, 1.6); scene.add(llight);
 function dropMeteor(hit) {
   const dir = new THREE.Vector3(0.35, -1, 0.25).normalize(), start = hit.clone().addScaledVector(dir, -180);
   const grp = new THREE.Group();
@@ -180,7 +171,7 @@ function rollBall(hit) {
     const v = body.linvel(), sp = Math.hypot(v.x, v.y, v.z);
     if (sp < 3 || S.clock - last < 0.05) return 0;
     last = S.clock;
-    const k = damageAt(tb, 3 + sp * 0.06, sp * 8, { power: 4, bias: { x: v.x * 0.8, y: 2, z: v.z * 0.8 } });
+    const k = damageAt(tb, 3.4 + sp * 0.06, sp * 9.5, { power: 4, bias: { x: v.x * 0.8, y: 2, z: v.z * 0.8 } });
     dust(tb, 6 + k * 3, 2, 4); crash(Math.min(1.5, 0.3 + k / 8)); shake.v += Math.min(0.3, k * 0.03);
     return k;
   } });
@@ -231,7 +222,7 @@ function spawnTornado(hit) {
       });
       if (acc > 0.1) {
         acc = 0;
-        damageAt(V.set(pos.x, 0, pos.z), 8, 11 * fade, { cyl: 48, power: 6, bias: { x: rnd(6), y: 9, z: rnd(6) } });
+        damageAt(V.set(pos.x, 0, pos.z), 8.5, 16 * fade, { cyl: 48, power: 6, bias: { x: rnd(6), y: 9, z: rnd(6) } });
         knockTrees(pos, 12);
       }
       for (let i = 0; i < 6; i++) {
@@ -257,11 +248,11 @@ function startQuake() {
       snd.set(0.9 * mag);
       if (acc > 0.08) {
         acc = 0;
-        const W = S.W, n = Math.floor(mag * 30);
+        const W = S.W, n = Math.floor(mag * 55);
         for (let i = 0; i < n; i++) {
           const b = W.blocks[Math.floor(Math.random() * W.blocks.length)];
           if (b.state !== 0 || Math.random() > 1.15 - b.y / (W.topH + 1)) continue;
-          if (hurt(b, 42 * mag, rnd(3), 1, rnd(3)) && Math.random() < 0.3) dust(b, 8, 2, 2);
+          if (hurt(b, 60 * mag, rnd(3), 1, rnd(3)) && Math.random() < 0.3) dust(b, 8, 2, 2);
         }
         forEachDyn(b => { if (Math.random() < 0.3) push(b, rnd(30), Math.random() * 20, rnd(30), 0.08 * mag); });
         if (Math.random() < 0.3) { const b = W.blocks[Math.floor(Math.random() * W.blocks.length)]; dust(b, 10, 4, 3); }
@@ -300,7 +291,7 @@ function spawnHole(hit) {
         const a = Math.min(90, 2600 / (d * d)) * s;
         push(b, (dx / d + dz / d * 0.35) * a, dy / d * a + 9.81 * Math.min(1, 30 / d) * s, (dz / d - dx / d * 0.35) * a, dt);
       });
-      if (acc > 0.1) { acc = 0; damageAt(c, 14 * s, 26 * s, { power: -10, bias: { x: 0, y: 6, z: 0 } }); knockTrees(c, 20 * s, { x: 0, z: 0 }); }
+      if (acc > 0.1) { acc = 0; damageAt(c, 16 * s, 60 * s, { power: -10, bias: { x: 0, y: 6, z: 0 } }); knockTrees(c, 20 * s, { x: 0, z: 0 }); }
       for (let i = 0; i < 8; i++) {
         const a = Math.random() * 6.28, r = 10 + Math.random() * 16;
         fireFx.emit(c.x + Math.cos(a) * r, c.y + rnd(3), c.z + Math.sin(a) * r, -Math.cos(a) * r * 1.4 - Math.sin(a) * 8, 0, -Math.sin(a) * r * 1.4 + Math.cos(a) * 8, COL.violet[i % 3], 0.6, 0);
@@ -391,7 +382,7 @@ function updateUfo(dt) {
   ufo.snd.set(0.25);
   ufo.beam.scale.y = y; ufo.beam.position.set(ufo.pos.x, y / 2, ufo.pos.z);
   ufo.acc += dt;
-  if (ufo.acc > 0.1) { ufo.acc = 0; damageAt(ufo.pos, 7, 7, { cyl: y - 2, power: 0, bias: { x: 0, y: 6, z: 0 } }); knockTrees(ufo.pos, 8); }
+  if (ufo.acc > 0.1) { ufo.acc = 0; damageAt(ufo.pos, 8.5, 22, { cyl: y - 2, power: 0, bias: { x: 0, y: 6, z: 0 } }); knockTrees(ufo.pos, 8); }
   const top = y - 7;
   forEachDyn(b => {
     const dx = b.x - ufo.pos.x, dz = b.z - ufo.pos.z, d = Math.hypot(dx, dz);
@@ -428,7 +419,7 @@ function updateLaser(dt) {
   laser.glow.scale.x = laser.glow.scale.z = 0.8 + Math.random() * 0.4;
   laser.light.position.copy(p).y += 1.5; laser.light.intensity = 300 + Math.random() * 200;
   laser.acc += dt; laser.dec += dt;
-  if (laser.acc > 0.05) { damageAt(p, 2.6, 40, { power: 4, bias: { x: rnd(4), y: 6, z: rnd(4) }, vaporize: true }); laser.acc = 0; }
+  if (laser.acc > 0.05) { damageAt(p, 3, 50, { power: 4, bias: { x: rnd(4), y: 6, z: rnd(4) }, vaporize: true }); laser.acc = 0; }
   sparks(p, 14, COL.cyan, 9, 12);
   if (Math.random() < 0.3) dustFx.emit(p.x, p.y, p.z, rnd(1), 2, rnd(1), COL.dust[0], 1.5, -0.5);
   if (laser.dec > 0.07 && p.y < 0.6) { decal(p.x, 0, p.z, 1.1 + Math.random() * 0.5); laser.dec = 0; }
@@ -436,7 +427,9 @@ function updateLaser(dt) {
 
 /* ---------- 목록 ---------- */
 const ic = s => `<svg viewBox="0 0 40 40" aria-hidden="true">${s}</svg>`;
-export const WEAPONS = [
+// 가격 = 힘. 싼 무기는 조금씩, 비싼 무기는 한 번에 많이 부순다
+const PRICE = { ball: 0, hammer: 0, bowling: 500, laser: 6000, foot: 6500, meteor: 7000, ufo: 11000, tornado: 13000, hole: 21000, quake: 28000 };
+const BASE = [
   { id: 'ball', name: '쇠구슬', hint: '마우스를 움직여 크레인 쇠구슬을 휘둘러 · Q / E 높이', icon: ic('<path d="M20 2v16" stroke="currentColor" stroke-width="2.5"/><circle cx="20" cy="27" r="10" fill="currentColor"/><circle cx="16.5" cy="23.5" r="3" fill="#fff" opacity=".35"/>'),
     select: makeBall, deselect: removeBall, update: updateBall },
   { id: 'hammer', name: '뿅망치', hint: '부술 곳을 클릭하면 거대 뿅망치가 내려찍어', icon: ic('<rect x="6" y="6" width="28" height="13" rx="6" fill="#e53935" stroke="#1a1a1a" stroke-width="2"/><rect x="4" y="7" width="5" height="11" rx="2" fill="#ffd400" stroke="#1a1a1a" stroke-width="2"/><rect x="31" y="7" width="5" height="11" rx="2" fill="#ffd400" stroke="#1a1a1a" stroke-width="2"/><rect x="17.5" y="19" width="5" height="19" rx="2" fill="#ffd400" stroke="#1a1a1a" stroke-width="2"/>'),
@@ -458,22 +451,41 @@ export const WEAPONS = [
   { id: 'laser', name: '우주 레이저', hint: '누르고 있는 동안 하늘에서 레이저가 쏟아져 · 끌어서 자르기', icon: ic('<path d="M28 2L14 38" stroke="#5fd8ff" stroke-width="6" stroke-linecap="round" opacity=".5"/><path d="M28 2L14 38" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="14" cy="36" r="4" fill="#9ff3ff"/>'),
     update: updateLaser, deselect: laserOff, hold: { down: laserOn, up: laserOff } },
 ];
+BASE.forEach(w => { w.price = PRICE[w.id]; if (w.id === 'ball' || w.id === 'ufo') w.realtime = true; });
+export const WEAPONS = [...BASE, ...MORE].sort((a, b) => (a.secret ? 1 : 0) - (b.secret ? 1 : 0) || a.price - b.price);
+// 쿨타임(초). 누르고 있는 무기는 hold초까지 쓸 수 있고, 떼면 쿨타임
+const CD = {
+  hammer: 0.6, soccer: 1.5, bowling: 2.5, melon: 3, bolt: 3, planes: 5, fist: 4, spring: 5, saw: 7, tail: 7, meteor: 8, foot: 8,
+  roller: 10, dozer: 12, hail: 14, gravity: 18, tornado: 20, volcano: 25, hole: 25, termite: 30, tsunami: 35, quake: 40, gas: 60,
+  sun: [6, 3], claw: [6, 3], magnet: [8, 4], ice: [5, 5], drill: [6, 6], laser: [5, 6], ufo: [8, 5],
+};
+WEAPONS.forEach(w => { const c = CD[w.id]; if (Array.isArray(c)) { w.holdMax = c[0]; w.cd = c[1]; } else w.cd = c || 0; });
 const byId = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
+const ready = {}, holding = {};
+const now = () => performance.now() / 1000;
+export function cdLeft(id) { const w = byId[id]; if (holding[id]) return { frac: Math.min(1, (now() - holding[id]) / w.holdMax), hold: true }; const l = (ready[id] || 0) - now(); return { frac: l > 0 ? l / (w.cd * E.cdMul) : 0, left: Math.max(0, l) }; }
+const startCd = w => { ready[w.id] = now() + w.cd * E.cdMul; };
 export function selectWeapon(id) {
   const prev = byId[S.weapon];
+  if (prev && holding[prev.id]) weaponUp();
   if (prev && prev.deselect && S.W) prev.deselect();
   S.weapon = id;
-  if (S.playing && byId[id].select) byId[id].select();
+  if (S.playing && E.owns(id) && byId[id].select) byId[id].select();
 }
 export function weaponDown() {
-  const w = byId[S.weapon]; if (!w || !S.playing) return;
-  if (w.hold) return w.hold.down();
-  if (w.click) { const p = castPick(); if (p) w.click(p); }
+  const w = byId[S.weapon]; if (!w || !S.playing || !E.owns(w.id)) return;
+  if ((ready[w.id] || 0) > now()) return 'cooldown';
+  if (w.hold) { holding[w.id] = now(); return w.hold.down(); }
+  if (w.click) { const p = castPick(); if (p) { w.click(p); startCd(w); } }
 }
-export function weaponUp() { const w = byId[S.weapon]; if (w && w.hold) w.hold.up(); }
+export function weaponUp() {
+  const w = byId[S.weapon]; if (!w || !w.hold || !holding[w.id]) return;
+  delete holding[w.id]; w.hold.up(); startCd(w);
+}
 export function updateWeapons(dt, real) {
   const w = byId[S.weapon];
-  if (S.playing && w && w.update) w.update(w.id === 'ball' || w.id === 'ufo' ? real : dt);
+  if (w && holding[w.id] && now() - holding[w.id] > w.holdMax) weaponUp();
+  if (S.playing && w && w.update && E.owns(w.id)) w.update(w.realtime ? real : dt);
   for (let i = FX.length - 1; i >= 0; i--) if (!FX[i].update(dt)) { FX[i].dispose(); FX.splice(i, 1); }
   flash.intensity *= Math.exp(-real * 6);
 }
@@ -481,7 +493,8 @@ S.hooks.beforeReset.push(() => {
   for (const f of FX) { try { f.dispose(); } catch (e) {} }
   FX.length = 0;
   removeBall(); removeUfo(); laserOff();
-  mlight.intensity = 0; flash.intensity = 0;
+  for (const w of MORE) if (w.deselect) { try { w.deselect(); } catch (e) {} }
+  mlight.intensity = 0; flash.intensity = 0; llight.intensity = 0;
 });
 S.hooks.afterBuild.push(() => { if (S.playing) selectWeapon(S.weapon); });
 
@@ -494,16 +507,16 @@ export function prewarm(renderFn) {
   const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
   grp.position.copy(camera.position).addScaledVector(fwd, 30);
   const box = new THREE.BoxGeometry();
-  const mats = [steel, hm.red, rockMat, glowMat, scaleMat, clawMat, ...bowlMats,
-    std(0xf2c200, { roughness: 0.5 }), std(0xc9ced6, { metalness: 0.9, roughness: 0.22 }), std(0x9ff0ff, { roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.6 }),
+  const mats = [glowMat, ...bowlMats,
     new THREE.MeshBasicMaterial({ color: 0xff3b1f, transparent: true, opacity: 0.8, depthWrite: false }),
     new THREE.MeshBasicMaterial({ color: 0xc9c0b0, map: T.swirl, alphaMap: T.swirl, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     new THREE.MeshBasicMaterial({ map: T.disk, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
     new THREE.MeshBasicMaterial({ color: 0x000000 }), new THREE.MeshBasicMaterial({ color: 0x7dfcff, toneMapped: false }),
-    new THREE.MeshBasicMaterial({ color: 0x55ddff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })];
+    new THREE.MeshBasicMaterial({ color: 0x55ddff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }),
+    ...WARM];
   mats.forEach((m, i) => { const me = new THREE.Mesh(box, m); me.position.set((i % 6 - 3) * 1.5, Math.floor(i / 6) * 1.5 - 1.5, 0); me.castShadow = true; grp.add(me); });
   grp.add(new THREE.Sprite(new THREE.SpriteMaterial({ map: T.glow, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
   const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), mats[mats.length - 1]); grp.add(cyl);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(1, 2, 16), mats[13]); grp.add(ring);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1, 2, 16), mats[5]); grp.add(ring);
   scene.add(grp); renderFn(); renderFn(); scene.remove(grp);
 }

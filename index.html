@@ -54,8 +54,10 @@
   <div class="bar"><i id="pbar"></i></div>
   <div class="stat"><span>파괴율</span><b id="pct">0%</b></div>
   <div class="stat"><span>피해액</span><b id="dmg">0원</b></div>
+  <div class="stat coin"><span>코인</span><b id="coins">0</b></div>
 </div>
 <div id="top" class="ingame">
+  <button class="btn sk" id="bskill">스킬 트리 K</button>
   <button class="btn" id="bq">그래픽 높음</button>
   <button class="btn" id="bslow">슬로모션 T</button>
   <button class="btn" id="breset">다시 세우기 R</button>
@@ -68,6 +70,17 @@
 <div id="help" class="ingame">우클릭 드래그: 회전 · Shift+우클릭: 이동<br>휠: 확대 · WASD: 카메라 이동 · G: 그래픽</div>
 <div id="osm" style="display:none">지도 데이터 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> 기여자</div>
 <div id="toast" class="h"></div>
+<div id="pops"></div>
+<div id="flash"></div>
+<section id="skills" hidden>
+  <div class="skhead">
+    <h2 class="h">스킬 트리</h2>
+    <span>보유 코인 <b id="skcoins">0</b></span>
+    <button class="btn" type="button" id="skclose">닫기 Esc</button>
+  </div>
+  <p class="skhelp">학교를 부수면 코인이 쌓여. 위 칸을 찍어야 아래 칸이 열려.</p>
+  <div id="skillgrid"></div>
+</section>
 
 <script>
 addEventListener('error', e => { const m = document.getElementById('loadmsg'); if (m) m.textContent = '오류: ' + (e.message || e.error); });

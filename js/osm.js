@@ -182,6 +182,47 @@ export function autoSchool(site) {
   return { buildings, pitches };
 }
 
+/* ---------- 빈 땅에 운동장 ---------- */
+function autoField(site, buildings) {
+  if (!site) return null;
+  const o = obb(site), L = o.u1 - o.u0, D = o.v1 - o.v0;
+  const blocked = (x, z) => buildings.some(b => inside(b.ring, x, z) || b.ring.some((p, i) => { const q = b.ring[(i + 1) % b.ring.length]; return segDist(x, z, p[0], p[1], q[0], q[1]) < 6; }));
+  for (let s = 0.85; s >= 0.3; s -= 0.05) {
+    const w = L * s, h = Math.min(D * s, w / 1.45);
+    if (w < 32 || h < 20) break;
+    for (let fv = 0; fv <= 1.001; fv += 0.125) for (let fu = 0; fu <= 1.001; fu += 0.125) {
+      const u0 = o.u0 + (L - w) * fu, v0 = o.v0 + (D - h) * fv;
+      let ok = true;
+      for (let i = 0; i <= 5 && ok; i++) for (let j = 0; j <= 5 && ok; j++) {
+        const [x, z] = toXZ(o, u0 + 2 + (w - 4) * i / 5, v0 + 2 + (h - 4) * j / 5);
+        if (!inside(site, x, z) || blocked(x, z)) ok = false;
+      }
+      if (ok) return [[u0, v0], [u0 + w, v0], [u0 + w, v0 + h], [u0, v0 + h]].map(([u, v]) => toXZ(o, u, v));
+    }
+  }
+  return null;
+}
+/* ---------- 교문: 부지 경계 중 도로에 가장 가까운 곳 ---------- */
+function gateOf(d) {
+  const site = d.site.slice().sort((a, b) => Math.abs(polyArea(b)) - Math.abs(polyArea(a)))[0];
+  if (!site) return null;
+  let best = null;
+  for (let i = 0; i < site.length; i++) {
+    const a = site[i], b = site[(i + 1) % site.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 16) continue;
+    for (let t = 0.15; t <= 0.851; t += 0.05) {
+      const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+      if (d.buildings.some(bd => inside(bd.ring, x, z) || bd.ring.some((p, k) => { const q = bd.ring[(k + 1) % bd.ring.length]; return segDist(x, z, p[0], p[1], q[0], q[1]) < 7; }))) continue;
+      if (d.pitches.some(p => inside(p.ring, x, z))) continue;
+      let rd = 1e9;
+      for (const r of d.city.roads) for (let k = 1; k < r.pts.length; k++) rd = Math.min(rd, segDist(x, z, r.pts[k - 1][0], r.pts[k - 1][1], r.pts[k][0], r.pts[k][1]) - r.w / 2);
+      const score = rd + Math.abs(t - 0.5) * 6;
+      if (!best || score < best.score) best = { score, x, z, dx: (b[0] - a[0]) / L, dz: (b[1] - a[1]) / L };
+    }
+  }
+  return best && { x: best.x, z: best.z, dx: best.dx, dz: best.dz, w: 8, name: d.name };
+}
+
 /* ---------- 동네 자동 생성 ---------- */
 function genCity(d, rng) {
   const c = d.city;
@@ -238,6 +279,7 @@ function finalize(d, P) {
   d.city.buildings = d.city.buildings.filter(b => Math.hypot(...centroid(b.ring)) < 440);
   d.radius = Math.max(50, Math.hypot(x1 - x0, z1 - z0) / 2);
   d.toLL = P ? (x, z) => P.inv(x + cx, z + cz) : null;
+  d.gate = gateOf(d);
   return d;
 }
 
@@ -309,7 +351,9 @@ export function parseArea(els, la, lo, name, vw) {
     } else if (/pitch|track/.test(el.tags.leisure || '')) {
       for (const r of ringsOf(el)) {
         const ring = clean(r.map(([a, b]) => P.f(a, b)));
-        if (ring.length > 2 && inSite(...centroid(ring))) pitches.push({ ring, surface: el.tags.leisure === 'track' ? 'track' : /grass|turf/.test(el.tags.surface || '') ? 'turf' : 'dirt' });
+        // 옆 학교와 같이 쓰는 운동장처럼 부지 경계에 걸쳐 있어도 포함한다
+        if (ring.length > 2 && (inSite(...centroid(ring)) || ring.some(([x, z]) => inSite(x, z))))
+          pitches.push({ ring, surface: el.tags.leisure === 'track' ? 'track' : /grass|turf/.test(el.tags.surface || '') ? 'turf' : 'dirt' });
       }
     }
   }
@@ -333,6 +377,12 @@ export function parseArea(els, la, lo, name, vw) {
     if (!pitches.length) pitches.push(...a.pitches);
   }
   buildings.sort((a, b) => (b.area || 0) - (a.area || 0)); buildings.length = Math.min(buildings.length, 16);
+  // 지도에 운동장이 없으면 부지 안 빈 땅에서 가장 넓은 자리에 운동장을 만든다
+  if (!pitches.length) {
+    const big = siteRings.slice().sort((a, b) => Math.abs(polyArea(b)) - Math.abs(polyArea(a)))[0];
+    const f = autoField(big, buildings);
+    if (f) pitches.push({ ring: f, surface: 'dirt' });
+  }
   const city = cityFrom(els, P, siteRings, rng);
   if (vw && vw.length) { const vc = vwCity(vw, P, inSite, rng); if (vc.length) city.buildings = vc; }
   const d = { name: t.name || name || '이름 없는 학교', osm: true, auto, source: auto ? 'auto' : source, vworld: !!(vw && vw.length), buildings, site: siteRings, pitches, city };

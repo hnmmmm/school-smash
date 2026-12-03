@@ -225,6 +225,7 @@ export function buildCity(d, group, world) {
       const x0 = a[0] + (b[0] - a[0]) * t0, z0 = a[1] + (b[1] - a[1]) * t0, x1 = a[0] + (b[0] - a[0]) * t1, z1 = a[1] + (b[1] - a[1]) * t1;
       const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
       if (d.buildings.some(bd => inside(bd.ring, mx, mz))) continue;
+      if (d.gate && Math.hypot(mx - d.gate.x, mz - d.gate.z) < d.gate.w / 2 + 2) continue;
       const vi = fpos.length / 3, len = Math.hypot(x1 - x0, z1 - z0) / 2;
       fpos.push(x0, 0, z0, x1, 0, z1, x0, 2, z0, x1, 2, z1); fuv.push(0, 0, len, 0, 0, 1, len, 1);
       fidx.push(vi, vi + 1, vi + 2, vi + 2, vi + 1, vi + 3);

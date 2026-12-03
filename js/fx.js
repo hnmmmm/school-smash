@@ -78,6 +78,18 @@ export function sparks(p, n, cols, speed, grav = 9) {
   for (let i = 0; i < n; i++) fireFx.emit(p.x, p.y, p.z, rnd(speed), Math.random() * speed, rnd(speed), cols[i % cols.length], 0.3 + Math.random() * 0.6, grav);
 }
 export const shake = { v: 0 };
+// 타격감: 많이 부술수록 화면이 크게 흔들리고, 큰 한 방에는 잠깐 멈칫(히트스톱)과 번쩍임
+export const hit = { stop: 0, last: 0, at: new THREE.Vector3(), flash: () => {} };
+export function impact(p, n) {
+  hit.at.set(p.x, p.y, p.z);
+  shake.v += Math.min(0.7, n * 0.035);
+  const now = performance.now();
+  if (n >= 10 && now - hit.last > 280) {
+    hit.last = now;
+    hit.stop = Math.min(0.13, 0.03 + n * 0.0025);
+    if (n >= 25) hit.flash(Math.min(0.55, n / 120));
+  }
+}
 
 // 바닥 자국 (그을음, 운석 구덩이): 하나의 InstancedMesh를 돌려 쓴다
 const DEC = 500;

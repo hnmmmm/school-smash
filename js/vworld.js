@@ -2,7 +2,10 @@
 // 브라우저에서 바로 부르기 위해 JSONP(callback)로 요청한다. 키는 이 컴퓨터 브라우저에만 저장된다.
 
 const KEY = 'ss-vworld-key';
-export function getKey() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+// swkgames.com 전용으로 발급받은 웹 키 (그 사이트 주소에서만 작동). 직접 넣은 키가 있으면 그걸 먼저 쓴다
+export const SITE_KEY = '7FFA0E93-AB30-42EC-A290-E42775A30BD9';
+export function savedKey() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+export function getKey() { return savedKey() || SITE_KEY; }
 export function setKey(k) { try { k ? localStorage.setItem(KEY, k) : localStorage.removeItem(KEY); } catch (e) {} }
 
 const ERR = {
@@ -29,7 +32,7 @@ function jsonp(url, ms = 15000) {
 // 맞는 것을 찾을 때까지 차례로 시도하고, 찾은 것을 기억해 둔다
 const DOMAINS = () => {
   let saved = ''; try { saved = localStorage.getItem('ss-vworld-domain') || ''; } catch (e) {}
-  return [...new Set([saved, location.origin, location.host, 'http://' + location.host, 'https://' + location.host, 'www.' + location.host].filter(Boolean))];
+  return [...new Set([saved, location.origin, location.host, 'http://' + location.host, 'https://' + location.host, 'www.' + location.host, 'swkgames.com'].filter(Boolean))];
 };
 export async function vworldBuildings(minLat, minLon, maxLat, maxLon, key = getKey()) {
   if (!key) return null;
