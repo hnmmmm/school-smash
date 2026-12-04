@@ -1,7 +1,7 @@
 // 먼지·파편·불꽃 입자, 바닥 자국, 합성 효과음
 import * as THREE from 'three';
-import { scene, noAO } from './engine.js';
-import { rnd } from './state.js';
+import { scene, noAO } from './engine.js?v=20261205015818';
+import { rnd } from './state.js?v=20261205015818';
 
 function softDot() {
   const c = document.createElement('canvas'); c.width = c.height = 64;

@@ -1,11 +1,11 @@
 // 무기들이 같이 쓰는 도구: 진행 중 효과 목록, 조명, 발사체(물리 공), 쓸고 지나가는 효과
 import * as THREE from 'three';
 import RAPIER from 'rapier';
-import { S } from './state.js';
-import { scene, camera } from './engine.js';
-import { damageAt } from './school.js';
-import { knockTrees } from './city.js';
-import { dust, crash, shake } from './fx.js';
+import { S } from './state.js?v=20261205015818';
+import { scene, camera } from './engine.js?v=20261205015818';
+import { damageAt } from './school.js?v=20261205015818';
+import { knockTrees } from './city.js?v=20261205015818';
+import { dust, crash, shake } from './fx.js?v=20261205015818';
 
 export const FX = [];      // { update(dt) → 계속이면 true, dispose() }
 export const WARM = [];    // 처음 쓸 때 멈칫하지 않게 미리 컴파일할 재질

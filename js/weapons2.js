@@ -1,12 +1,12 @@
 // 추가 무기 20종 + 비밀 무기 (제육볶음의 독가스 살포)
 import * as THREE from 'three';
-import { S, rnd, clamp } from './state.js';
-import { camera } from './engine.js';
-import { T } from './textures.js';
-import { damageAt, queryBlocks, hurt, removeDyn, castPick } from './school.js';
-import { knockTrees } from './city.js';
-import { dust, sparks, COL, shake, crash, tone, noise, loop, decal, fireFx, dustFx, bitFx, glassSfx } from './fx.js';
-import { FX, g, camFlat, std, basic, toastFn, forEachDyn, push, flash, mlight, llight, projectile, sweeper } from './wcore.js';
+import { S, rnd, clamp } from './state.js?v=20261205015818';
+import { camera } from './engine.js?v=20261205015818';
+import { T } from './textures.js?v=20261205015818';
+import { damageAt, queryBlocks, hurt, removeDyn, castPick } from './school.js?v=20261205015818';
+import { knockTrees } from './city.js?v=20261205015818';
+import { dust, sparks, COL, shake, crash, tone, noise, loop, decal, fireFx, dustFx, bitFx, glassSfx } from './fx.js?v=20261205015818';
+import { FX, g, camFlat, std, basic, toastFn, forEachDyn, push, flash, mlight, llight, projectile, sweeper } from './wcore.js?v=20261205015818';
 
 const V = new THREE.Vector3(), V2 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const C = h => new THREE.Color(h);

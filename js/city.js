@@ -2,9 +2,9 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { S, inside, polyArea, centroid, segDist } from './state.js';
-import { T, facade } from './textures.js';
-import { noAO } from './engine.js';
+import { S, inside, polyArea, centroid, segDist } from './state.js?v=20261205015818';
+import { T, facade } from './textures.js?v=20261205015818';
+import { noAO } from './engine.js?v=20261205015818';
 const cityNoAO = [];
 
 const C = h => new THREE.Color(h);
@@ -28,6 +28,9 @@ const MAT = {
   fence: new THREE.MeshStandardMaterial({ map: T.fence, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.7 }),
   post: new THREE.MeshStandardMaterial({ color: 0x2c5e37, roughness: 0.6, metalness: 0.3 }),
   goal: new THREE.MeshStandardMaterial({ color: 0xf6f6f2, roughness: 0.4 }),
+  hedge: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
+  car: [0xf2f2f2, 0x1c1c1e, 0x9aa3ab, 0x2a4d8f, 0xa8231d, 0xd9d4c8, 0x3a3a3a].map(c => new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.3, metalness: 0.45 })),
+  stall: new THREE.MeshBasicMaterial({ color: 0xf4f1e8, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }),
   net: new THREE.MeshStandardMaterial({ map: T.net, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }),
 };
 const TINT = {
@@ -229,9 +232,11 @@ export function buildCity(d, group, world) {
 
   // 울타리
   const fpos = [], fuv = [], fidx = [];
-  const posts = [];
-  for (const r of d.site) for (let i = 0; i < r.length; i++) {
+  const posts = [], hedges = [];
+  d.site.forEach((r, ri) => { const sg = polyArea(r) > 0 ? 1 : -1; for (let i = 0; i < r.length; i++) {
+    if (d.fenceOff && d.fenceOff.has(`${ri}:${i}`)) continue;
     const a = r[i], b = r[(i + 1) % r.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const ix = sg > 0 ? -(b[1] - a[1]) / (L || 1) : (b[1] - a[1]) / (L || 1), iz = sg > 0 ? (b[0] - a[0]) / (L || 1) : -(b[0] - a[0]) / (L || 1);
     const nseg = Math.max(1, Math.round(L / 2.5));
     for (let s = 0; s < nseg; s++) {
       const t0 = s / nseg, t1 = (s + 1) / nseg;
@@ -243,8 +248,17 @@ export function buildCity(d, group, world) {
       fpos.push(x0, 0, z0, x1, 0, z1, x0, 2, z0, x1, 2, z1); fuv.push(0, 0, len, 0, 0, 1, len, 1);
       fidx.push(vi, vi + 1, vi + 2, vi + 2, vi + 1, vi + 3);
       posts.push([x0, z0]);
+      hedges.push([mx + ix * 0.9, mz + iz * 0.9, Math.atan2(-(z1 - z0), x1 - x0), len * 2]);
     }
+  } });
+  if (hedges.length) {
+    // 담장 안쪽 낮은 화단 울타리(생울타리)
+    const hm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), MAT.hedge, hedges.length);
+    const q = new THREE.Quaternion();
+    hedges.forEach(([x, z, a, l], i) => { q.setFromAxisAngle(UP, a); TM.compose(TP.set(x, 0.5, z), q, TS.set(l + 0.05, 1, 0.9)); hm.setMatrixAt(i, TM); hm.setColorAt(i, C(0x3f6f35).multiplyScalar(0.85 + Math.random() * 0.25)); });
+    hm.castShadow = hm.receiveShadow = true; group.add(hm);
   }
+  addParking(d, group, world);
   if (fpos.length) {
     const fg = new THREE.BufferGeometry();
     fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3)); fg.setAttribute('uv', new THREE.Float32BufferAttribute(fuv, 2)); fg.setIndex(fidx); fg.computeVertexNormals();
@@ -252,6 +266,49 @@ export function buildCity(d, group, world) {
     const pm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6).translate(0, 1.1, 0), MAT.post, posts.length);
     posts.forEach(([x, z], i) => pm.setMatrixAt(i, TM.makeTranslation(x, 0, z))); pm.castShadow = true; group.add(pm);
   }
+}
+
+/* ---------- 주차장: 주차선 + 차 (차는 물리로 날아감) ---------- */
+let carGeo = null;
+function makeCarGeo() {
+  const parts = [], col = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3), cc = C(c); for (let i = 0; i < n; i++) { a[i * 3] = cc.r; a[i * 3 + 1] = cc.g; a[i * 3 + 2] = cc.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g.toNonIndexed ? g : g; };
+  const body = new THREE.BoxGeometry(1.8, 0.75, 4.4); body.translate(0, -0.15, 0); parts.push(col(body.toNonIndexed(), 0xffffff));
+  const cab = new THREE.BoxGeometry(1.6, 0.6, 2.3); cab.translate(0, 0.5, -0.25); parts.push(col(cab.toNonIndexed(), 0x26323c));
+  for (const [x, z] of [[-0.9, 1.4], [0.9, 1.4], [-0.9, -1.4], [0.9, -1.4]]) { const w = new THREE.CylinderGeometry(0.36, 0.36, 0.28, 12); w.rotateZ(Math.PI / 2); w.translate(x, -0.42, z); parts.push(col(w.toNonIndexed(), 0x111111)); }
+  for (const g of parts) g.deleteAttribute('uv');
+  return mergeGeometries(parts);
+}
+function addParking(d, group, world) {
+  S.W.cars = [];
+  if (!d.parking || !d.parking.length) return;
+  carGeo = carGeo || makeCarGeo();
+  const lines = [];
+  let count = 0;
+  for (const ring of d.parking) {
+    const f = frameOf(ring), L = f.u1 - f.u0, D = f.v1 - f.v0;
+    if (L < 6 || D < 5) continue;
+    const rows = D >= 16 ? [[f.v0 + 2.6, 1], [f.v1 - 2.6, -1], ...(D >= 26 ? [[(f.v0 + f.v1) / 2 - 2.6, -1], [(f.v0 + f.v1) / 2 + 2.6, 1]] : [])] : [[(f.v0 + f.v1) / 2, 1]];
+    for (const [v, dir] of rows) {
+      const n = Math.floor((L - 2) / 2.6);
+      for (let k = 0; k <= n; k++) {
+        const u = f.u0 + 1 + k * 2.6;
+        lines.push({ pts: [xz(f, u, v - 2.5), xz(f, u, v + 2.5)] });
+        if (k === n || Math.random() > 0.72 || count >= 60) continue;
+        const [x, z] = xz(f, u + 1.3, v);
+        if (!inside(ring, x, z)) continue;
+        const yaw = Math.atan2(-f.s, f.c) + (dir > 0 ? Math.PI : 0) + (Math.random() - 0.5) * 0.08;
+        const q = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
+        const mesh = new THREE.Mesh(carGeo, MAT.car[Math.floor(Math.random() * MAT.car.length)]); mesh.castShadow = true; mesh.receiveShadow = true;
+        mesh.position.set(x, 0.72, z); mesh.quaternion.copy(q); group.add(mesh);
+        const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, 0.72, z).setRotation(q).setCanSleep(true));
+        world.createCollider(RAPIER.ColliderDesc.cuboid(0.9, 0.55, 2.2).setDensity(0.35).setFriction(0.7).setRestitution(0.15), body);
+        body.sleep();
+        S.W.cars.push({ body, mesh });
+        count++;
+      }
+    }
+  }
+  if (lines.length) group.add(new THREE.Mesh(ribbon(lines, () => 0.15, 0.1), MAT.stall));
 }
 
 function addPitchDetails(group, f, lines = true) {

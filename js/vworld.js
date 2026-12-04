@@ -28,6 +28,51 @@ function jsonp(url, ms = 15000) {
   });
 }
 
+// GIS건물통합정보 (WFS): 이름 없는 별관·창고까지 다 있고, 같은 땅(지번 pnu)끼리 묶을 수 있다
+export async function vworldBldgInfo(minLat, minLon, maxLat, maxLon, key = getKey()) {
+  if (!key) return null;
+  let dom = 'swkgames.com'; try { dom = localStorage.getItem('ss-vworld-domain') || dom; } catch (e) {}
+  const url = `https://api.vworld.kr/req/wfs?key=${encodeURIComponent(key)}&domain=${encodeURIComponent(dom)}&SERVICE=WFS&version=1.1.0&request=GetFeature`
+    + `&TYPENAME=lt_c_bldginfo&OUTPUT=text/javascript&SRSNAME=EPSG:4326&MAXFEATURES=1000&BBOX=${minLat},${minLon},${maxLat},${maxLon},EPSG:4326`;
+  const cb = `__vwf${Date.now()}_${seq++}`;
+  const data = await new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    const done = () => { delete window[cb]; s.remove(); clearTimeout(t); };
+    const t = setTimeout(() => { done(); reject(new Error('건물통합정보 응답 없음')); }, 20000);
+    window[cb] = d => { done(); resolve(d); };
+    s.onerror = () => { done(); reject(new Error('건물통합정보 연결 실패')); };
+    s.src = url + '&FORMAT_OPTIONS=callback:' + cb;
+    document.head.append(s);
+  });
+  const out = [];
+  for (const f of (data && data.features) || []) {
+    const p = f.properties || {}, g = f.geometry; if (!g) continue;
+    const polys = g.type === 'MultiPolygon' ? g.coordinates : g.type === 'Polygon' ? [g.coordinates] : [];
+    for (const poly of polys) {
+      const r0 = poly[0]; if (!r0 || r0.length < 4) continue;
+      const latFirst = Math.abs(r0[0][0]) < 90 && Math.abs(r0[0][1]) > 90;
+      const ring = r0.map(([a, b]) => latFirst ? [a, b] : [b, a]);
+      out.push({ ring, name: p.bld_nm || '', sub: p.dong_nm || '', floors: +p.grnd_flr || 0, height: +p.height || 0, area: +p.archarea || 0, pnu: p.pnu || '' });
+    }
+  }
+  return out;
+}
+// 연속지적도: 지번(pnu)의 땅 경계 = 진짜 학교 부지
+export async function vworldParcel(pnu, key = getKey()) {
+  if (!key || !pnu) return null;
+  let dom = 'swkgames.com'; try { dom = localStorage.getItem('ss-vworld-domain') || dom; } catch (e) {}
+  const url = 'https://api.vworld.kr/req/data?service=data&version=2.0&request=GetFeature&data=LP_PA_CBND_BUBUN&format=json&errorFormat=json&geometry=true&crs=EPSG:4326'
+    + `&attrFilter=pnu:=:${pnu}&key=${encodeURIComponent(key)}&domain=${encodeURIComponent(dom)}`;
+  const r = (await jsonp(url)).response || {};
+  if (r.status !== 'OK') return null;
+  const rings = [];
+  for (const f of r.result.featureCollection.features) {
+    const g = f.geometry, polys = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
+    for (const poly of polys) rings.push(poly[0].map(([lon, lat]) => [lat, lon]));
+  }
+  return rings;
+}
+
 // 키에 등록한 서비스 URL 모양(https://swkgames.com / swkgames.com / http://…)이 사람마다 달라서
 // 맞는 것을 찾을 때까지 차례로 시도하고, 찾은 것을 기억해 둔다
 const DOMAINS = () => {

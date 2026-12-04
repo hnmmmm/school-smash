@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=20261205015818">
 <script type="importmap">
 {"imports":{
  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -37,11 +37,29 @@
     <div class="row between"><small id="vwstate"></small><button class="link" type="button" id="vwclear">키 지우기</button></div>
   </details>
   <div id="results"></div>
-  <div id="map"></div>
+  <div id="mapwrap">
+    <div id="map"></div>
+    <div id="bedit" hidden>
+      <b class="bname">건물</b>
+      <div class="row tight"><button type="button" class="btn sm bminus">−</button><span class="blv">3층</span><button type="button" class="btn sm bplus">+</button></div>
+      <div class="row tight"><button type="button" class="btn sm bgym">체육관</button><button type="button" class="btn sm bdel">없애기</button><button type="button" class="btn sm bclose">닫기</button></div>
+    </div>
+  </div>
+  <div id="edbar" hidden>
+    <div class="edrow">
+      <span class="edtitle">고치기</span>
+      <button type="button" class="btn sm" id="dbuild">건물 그리기</button>
+      <button type="button" class="btn sm" id="dpark">주차장 그리기</button>
+      <button type="button" class="btn sm ghost" id="dreset">처음대로</button>
+    </div>
+    <div id="drawbar" class="edrow"><small id="drawhint"></small><button type="button" class="btn sm go" id="ddone">완성</button><button type="button" class="btn sm ghost" id="dcancel">취소</button></div>
+    <small class="edhelp">지도에서 건물을 누르면 층수·체육관을 고칠 수 있어. 초록 선(담)을 누르면 담을 없애거나 세워.</small>
+  </div>
   <div id="info">지도에서 학교 운동장이나 건물을 클릭해도 돼.</div>
   <div id="stylebox" hidden>
     <div class="slabel">우리 학교 외벽 색 <small>(실제랑 비슷한 걸 골라 줘 · 학교마다 기억해)</small></div>
     <div id="styles"></div>
+    <button type="button" class="btn sm" id="bphoto">학교 사진으로 색 맞추기</button>
   </div>
   <button class="btn ghost" id="here" hidden>이 자리에 학교 짓기</button>
   <button class="btn go" id="go" disabled>이 학교 부수러 가기</button>
@@ -76,6 +94,21 @@
 <div id="toast" class="h"></div>
 <div id="pops"></div>
 <div id="flash"></div>
+<section id="photo" hidden>
+  <div class="skhead"><h2 class="h">학교 사진으로 색 맞추기</h2><button class="btn" type="button" id="phclose">닫기</button></div>
+  <p class="skhelp" id="phhint">우리 학교 사진(정면이나 위에서 찍은 것)을 올려 줘. 사진은 이 컴퓨터 안에서만 쓰고 어디에도 보내지 않아.</p>
+  <input type="file" id="phfile" accept="image/*">
+  <canvas id="phcanvas" width="10" height="10"></canvas>
+  <div class="row tight" id="phtargets">
+    <button type="button" class="btn sm" data-k="wt"><i></i>외벽</button>
+    <button type="button" class="btn sm" data-k="acc"><i></i>포인트</button>
+    <button type="button" class="btn sm" data-k="roof"><i></i>지붕</button>
+    <span style="flex:1"></span>
+    <button type="button" class="btn sm" id="phbrick">벽돌</button>
+    <button type="button" class="btn sm" id="phpaint">페인트</button>
+  </div>
+  <button type="button" class="btn go" id="phapply">우리 학교에 입히기</button>
+</section>
 <section id="skills" hidden>
   <div class="skhead">
     <h2 class="h">스킬 트리</h2>
@@ -91,6 +124,6 @@ addEventListener('error', e => { const m = document.getElementById('loadmsg'); i
 addEventListener('unhandledrejection', e => { const m = document.getElementById('loadmsg'); if (m) m.textContent = '오류: ' + (e.reason && e.reason.message || e.reason); });
 </script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=20261205015818"></script>
 </body>
 </html>

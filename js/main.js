@@ -1,16 +1,16 @@
 // 화면, 입력, 지도 패널, 메인 루프
 import * as THREE from 'three';
 import RAPIER from 'rapier';
-import { S } from './state.js';
-import { renderer, camera, controls, render, setQuality, Q, QUALITY, canvas } from './engine.js';
-import { dustFx, bitFx, fireFx, shake, audio, hit, tone } from './fx.js';
-import { buildSchool, stepPhysics, syncDyn, supportTick, groundPoint, WALL_STYLES } from './school.js';
-import { loadAerial } from './aerial.js';
-import { WEAPONS, selectWeapon, weaponDown, weaponUp, updateWeapons, setToast, prewarm, cdLeft } from './weapons.js';
-import { E, SKILLS, skillCost } from './economy.js';
-import { fetchArea, parseArea, buildAt, demoSchool } from './osm.js';
-import { camTarget } from './textures.js';
-import { getKey, setKey, savedKey, vworldBuildings } from './vworld.js';
+import { S } from './state.js?v=20261205015818';
+import { renderer, camera, controls, render, setQuality, Q, QUALITY, canvas } from './engine.js?v=20261205015818';
+import { dustFx, bitFx, fireFx, shake, audio, hit, tone } from './fx.js?v=20261205015818';
+import { buildSchool, stepPhysics, syncDyn, supportTick, groundPoint, WALL_STYLES } from './school.js?v=20261205015818';
+import { loadAerial } from './aerial.js?v=20261205015818';
+import { WEAPONS, selectWeapon, weaponDown, weaponUp, updateWeapons, setToast, prewarm, cdLeft } from './weapons.js?v=20261205015818';
+import { E, SKILLS, skillCost } from './economy.js?v=20261205015818';
+import { fetchArea, parseArea, buildAt, demoSchool, schoolPnu } from './osm.js?v=20261205015818';
+import { camTarget } from './textures.js?v=20261205015818';
+import { getKey, setKey, savedKey, vworldBuildings, vworldBldgInfo, vworldParcel } from './vworld.js?v=20261205015818';
 
 const $ = s => document.querySelector(s);
 const loadMsg = s => { $('#loadmsg').textContent = s; };
@@ -201,7 +201,7 @@ function build(d) {
 function rebuild() { if (S.DATA) build(S.DATA); }
 async function startPlaying(d) {
   S.playing = true; document.body.classList.add('play'); $('#start').classList.add('hide');
-  d.style = styleFor(d.name);
+  d.style = styleFor(d.name); d.custom = d.style === 'custom' ? loadCustom(d.name) : null;
   if (d.toLL && d.aerial === undefined) {
     $('#load').classList.remove('hide'); loadMsg('항공사진 불러오는 중…');
     try { d.aerial = await loadAerial(d, (a, b) => loadMsg(`항공사진 불러오는 중… ${a}/${b}`)); } catch (e) { d.aerial = null; }
@@ -215,10 +215,60 @@ async function startPlaying(d) {
 /* ---------- 우리 학교 외벽 색 (학교마다 기억) ---------- */
 const styleKey = n => 'ss-style-' + (n || '');
 function styleFor(name) { try { return localStorage.getItem(styleKey(name)) || ''; } catch (e) { return ''; } }
+const customKey = n => 'ss-custom-' + (n || '');
+function loadCustom(n) { try { return JSON.parse(localStorage.getItem(customKey(n)) || 'null'); } catch (e) { return null; } }
+/* ---------- 학교 사진으로 색 맞추기: 사진을 올리고 외벽·포인트·지붕 자리를 눌러 색을 뽑는다 ---------- */
+const PH = { target: 'wt', cols: {}, brick: false };
+const hex = c => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+function phRender() {
+  for (const b of document.querySelectorAll('#phtargets button[data-k]')) {
+    b.classList.toggle('on', b.dataset.k === PH.target);
+    const c = PH.cols[b.dataset.k]; b.querySelector('i').style.background = c ? hex(c) : 'transparent';
+  }
+  $('#phbrick').classList.toggle('on', PH.brick); $('#phpaint').classList.toggle('on', !PH.brick);
+}
+$('#bphoto').onclick = () => { if (!pending) return; const c = loadCustom(pending.name); PH.cols = c && c.src ? c.src : {}; PH.brick = !!(c && c.wall === 'brick'); $('#photo').hidden = false; phRender(); };
+$('#phclose').onclick = () => { $('#photo').hidden = true; };
+document.querySelectorAll('#phtargets button[data-k]').forEach(b => b.onclick = () => { PH.target = b.dataset.k; phRender(); });
+$('#phbrick').onclick = () => { PH.brick = true; phRender(); };
+$('#phpaint').onclick = () => { PH.brick = false; phRender(); };
+$('#phfile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => {
+    const cv = $('#phcanvas'), k = Math.min(1, 900 / img.width);
+    cv.width = img.width * k; cv.height = img.height * k;
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    URL.revokeObjectURL(img.src); $('#phhint').textContent = '이제 사진에서 외벽 → 포인트 → 지붕 자리를 차례로 눌러 줘';
+  };
+  img.src = URL.createObjectURL(f);
+};
+$('#phcanvas').onclick = e => {
+  const cv = $('#phcanvas'), r = cv.getBoundingClientRect();
+  const x = Math.round((e.clientX - r.left) / r.width * cv.width), y = Math.round((e.clientY - r.top) / r.height * cv.height);
+  const d = cv.getContext('2d').getImageData(Math.max(0, x - 3), Math.max(0, y - 3), 7, 7).data;
+  let s = [0, 0, 0], n = 0; for (let i = 0; i < d.length; i += 4) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; n++; }
+  PH.cols[PH.target] = s.map(v => v / n);
+  const order = ['wt', 'acc', 'roof']; const i = order.indexOf(PH.target); if (i < 2 && !PH.cols[order[i + 1]]) PH.target = order[i + 1];
+  phRender();
+};
+$('#phapply').onclick = () => {
+  if (!pending || !PH.cols.wt) { toast('사진에서 외벽 색은 꼭 골라 줘', true); return; }
+  const toHex = c => (Math.round(c[0]) << 16) | (Math.round(c[1]) << 8) | Math.round(c[2]);
+  // 벽돌 텍스처는 원래 붉어서, 고른 색이 나오도록 벽돌 평균색으로 나눠 준다
+  const BR = [176, 92, 66];
+  const wall = PH.brick ? PH.cols.wt.map((v, i) => Math.min(255, v / BR[i] * 255)) : PH.cols.wt;
+  const dark = wall.map(v => v * 0.86);
+  const acc = PH.cols.acc ? toHex(PH.cols.acc) : null;
+  const c = { label: '내 사진 색', wall: PH.brick ? 'brick' : 'render', wt: toHex(wall), low: PH.brick ? 'brick' : 'render', lt: toHex(dark), pil: PH.brick ? 'brick' : 'render', pt: toHex(dark), par: acc ?? toHex(wall.map(v => v * 0.5)), acc, roof: PH.cols.roof ? toHex(PH.cols.roof) : 0x6c8a73, roofSet: !!PH.cols.roof, src: PH.cols };
+  try { localStorage.setItem(customKey(pending.name), JSON.stringify(c)); localStorage.setItem(styleKey(pending.name), 'custom'); } catch (e) {}
+  $('#photo').hidden = true; renderStyles(pending.name); toast('사진 색을 우리 학교에 입혔어', true);
+  if (S.playing && S.DATA && S.DATA.name === pending.name) { S.DATA.style = 'custom'; S.DATA.custom = c; if (pctNow() < 5) rebuild(); }
+};
 function renderStyles(name) {
   const box = $('#styles'); box.innerHTML = '';
-  const cur = styleFor(name);
-  const opts = [['', '자동', null], ...Object.entries(WALL_STYLES).map(([k, v]) => [k, v.label, v])];
+  const cur = styleFor(name), cus = loadCustom(name);
+  const opts = [['', '자동', null], ...(cus ? [['custom', '내 사진 색', cus]] : []), ...Object.entries(WALL_STYLES).map(([k, v]) => [k, v.label, v])];
   for (const [k, label, v] of opts) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'sw' + (k === cur ? ' on' : '');
     const dot = document.createElement('i');
@@ -265,33 +315,120 @@ async function loadAt(la, lo, name) {
   const key = getKey();
   info(key ? '학교와 주변 동네를 불러오는 중… (브이월드 실제 건물 포함)' : '학교와 주변 동네를 불러오는 중…');
   if (map) { if (marker) marker.remove(); marker = L.marker([la, lo]).addTo(map); }
-  const [o, v] = await Promise.allSettled([
+  const [o, v, bq] = await Promise.allSettled([
     fetchArea(la, lo, info),
     key ? vworldBuildings(la - 0.0036, lo - 0.0045, la + 0.0036, lo + 0.0045, key) : Promise.resolve(null),
+    key ? vworldBldgInfo(la - 0.0017, lo - 0.0021, la + 0.0017, lo + 0.0021, key) : Promise.resolve(null),
   ]);
   const els = o.status === 'fulfilled' ? o.value : [];
   const vw = v.status === 'fulfilled' ? v.value : null;
+  const bi = bq.status === 'fulfilled' ? bq.value : null;
+  // 학교 땅(지번) → 지적도 경계
+  const pnu = schoolPnu(bi, els, name || '', la, lo);
+  let parcel = null;
+  if (pnu) { info('학교 땅 경계(지적도) 불러오는 중…'); try { parcel = await vworldParcel(pnu, key); } catch (e) {} }
+  lastClick.ex = { bi, pnu, parcel };
   vwErr = v.status === 'rejected' ? v.reason.message : '';
   if (o.status === 'rejected' && !vw) {
     info('지도 서버가 응답하지 않아. 여기에 학교를 새로 지을 수도 있어.', true);
     $('#here').hidden = false; return;
   }
   lastClick.els = els; lastClick.vw = vw;
-  const d = parseArea(els, la, lo, name, vw);
+  const d = parseArea(els, la, lo, name, vw, lastClick.ex);
   if (d.noSchool) {
     info('여기엔 지도에 등록된 학교가 없어. 이 자리에 학교를 지을 수 있어.' + (vwErr ? ` (브이월드: ${vwErr})` : ''), true);
     $('#here').hidden = false; return;
   }
   show(d);
 }
-function show(d) {
+/* ---------- 지도 편집: 건물 층수·종류, 빠진 건물/주차장 그리기, 담장 켜고 끄기 (학교마다 저장) ---------- */
+const editKey = n => 'ss-edit-' + (n || '');
+const bKey = b => b.ring.reduce((a, p) => [a[0] + p[0] / b.ring.length, a[1] + p[1] / b.ring.length], [0, 0]).map(v => Math.round(v)).join(',');
+function loadEdit(n) { try { return { ov: {}, add: [], fence: [], ...JSON.parse(localStorage.getItem(editKey(n)) || '{}') }; } catch (e) { return { ov: {}, add: [], fence: [] }; } }
+function saveEdit(n, e) { try { localStorage.setItem(editKey(n), JSON.stringify(e)); } catch (er) {} }
+function applyEdits(d) {
+  if (!d._base) d._base = { buildings: d.buildings.slice(), parking: (d.parking || []).slice() };
+  const e = loadEdit(d.name);
+  const bs = [];
+  for (const b of d._base.buildings) {
+    const o = e.ov[bKey(b)];
+    if (o && o.del) continue;
+    bs.push(o ? { ...b, levels: o.levels ?? b.levels, kind: o.kind ?? b.kind, fh: (o.kind ?? b.kind) === 'gym' ? ((o.levels ?? b.levels) <= 1 ? 9 : 6) : 3.6, est: false } : b);
+  }
+  const park = d._base.parking.slice();
+  if (d.fromLL) for (const a of e.add) {
+    const ring = a.ll.map(([la, lo]) => d.fromLL(la, lo));
+    if (a.type === 'parking') park.push(ring);
+    else bs.push({ ring, area: Math.abs(ring.reduce((s, p, i) => { const q = ring[(i + 1) % ring.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2), levels: a.levels || 3, kind: a.kind || 'b', fh: a.kind === 'gym' ? 9 : 3.6, label: '직접 그린 건물', drawn: a.ll });
+  }
+  d.buildings = bs; d.parking = park; d.fenceOff = new Set(e.fence);
+}
+let edLayer = null, draw = null;
+function drawEditor(d) {
+  if (!map || !d.toLL) return;
+  if (edLayer) edLayer.remove();
+  edLayer = L.layerGroup().addTo(map);
+  const e = loadEdit(d.name);
+  // 담장: 부지 경계 한 변씩 (초록 = 담 있음, 회색 점선 = 없음). 누르면 바뀜
+  d.site.forEach((r, ri) => r.forEach((p, i) => {
+    const q = r[(i + 1) % r.length], k = `${ri}:${i}`, off = e.fence.includes(k);
+    L.polyline([d.toLL(...p), d.toLL(...q)], { color: off ? '#9e9e9e' : '#2e7d32', weight: 7, opacity: 0.9, dashArray: off ? '4 6' : null })
+      .bindTooltip(off ? '담 없음 (누르면 담 세우기)' : '담 있음 (누르면 없애기)').on('click', ev => {
+        L.DomEvent.stop(ev); const E2 = loadEdit(d.name); const j = E2.fence.indexOf(k); j >= 0 ? E2.fence.splice(j, 1) : E2.fence.push(k); saveEdit(d.name, E2); applyEdits(d); drawEditor(d);
+      }).addTo(edLayer);
+  }));
+  for (const ring of d.parking || []) L.polygon(ring.map(([x, z]) => d.toLL(x, z)), { color: '#455a64', weight: 1, fillColor: '#90a4ae', fillOpacity: 0.45 }).bindTooltip('주차장').addTo(edLayer);
+  const col = d.source === 'vworld' ? '#1e88e5' : d.auto ? '#ff9800' : '#e53935';
+  for (const b of d.buildings) {
+    const pg = L.polygon(b.ring.map(([x, z]) => d.toLL(x, z)), { color: b.kind === 'gym' ? '#8e24aa' : col, weight: 2, dashArray: b.est || d.auto ? '5 4' : null, fillOpacity: 0.35 })
+      .bindTooltip(`${b.label || ''} ${b.levels}층${b.kind === 'gym' ? ' 체육관' : ''}${b.est ? ' (층수 추정 · 눌러서 고치기)' : ''}`).addTo(edLayer);
+    pg.on('click', ev => { L.DomEvent.stop(ev); openBEdit(d, b); });
+  }
+  if (draw) L.polyline(draw.pts, { color: draw.type === 'parking' ? '#455a64' : '#ff9800', weight: 3, dashArray: '6 4' }).addTo(edLayer);
+}
+function openBEdit(d, b) {
+  const box = $('#bedit'); box.hidden = false;
+  box.querySelector('.bname').textContent = b.label || '건물';
+  box.querySelector('.blv').textContent = b.levels + '층';
+  box.querySelector('.bgym').classList.toggle('on', b.kind === 'gym');
+  const upd = ch => {
+    const E2 = loadEdit(d.name);
+    if (b.drawn) { const a = E2.add.find(x => JSON.stringify(x.ll) === JSON.stringify(b.drawn)); if (a) { if (ch.del) E2.add.splice(E2.add.indexOf(a), 1); else Object.assign(a, ch); } }
+    else { const k = bKey(d._base.buildings.find(x => bKey(x) === bKey(b)) || b); E2.ov[k] = { ...(E2.ov[k] || {}), levels: b.levels, kind: b.kind, ...ch }; }
+    saveEdit(d.name, E2); applyEdits(d); drawEditor(d); show(d, true);
+    const nb = d.buildings.find(x => bKey(x) === bKey(b));
+    if (nb && !ch.del) openBEdit(d, nb); else box.hidden = true;
+  };
+  box.querySelector('.bminus').onclick = () => upd({ levels: Math.max(1, b.levels - 1) });
+  box.querySelector('.bplus').onclick = () => upd({ levels: Math.min(12, b.levels + 1) });
+  box.querySelector('.bgym').onclick = () => upd({ kind: b.kind === 'gym' ? 'b' : 'gym' });
+  box.querySelector('.bdel').onclick = () => upd({ del: true });
+  box.querySelector('.bclose').onclick = () => { box.hidden = true; };
+}
+function startDraw(type) { if (!pending) return; draw = { type, pts: [] }; $('#drawbar').classList.add('on'); $('#drawhint').textContent = type === 'parking' ? '주차장 모서리를 차례로 눌러 줘' : '빠진 건물 모서리를 차례로 눌러 줘'; drawEditor(pending); }
+function endDraw(save) {
+  if (save && draw && draw.pts.length >= 3 && pending) {
+    const E2 = loadEdit(pending.name); E2.add.push({ ll: draw.pts, type: draw.type, levels: 3, kind: 'b' }); saveEdit(pending.name, E2);
+    applyEdits(pending);
+  }
+  draw = null; $('#drawbar').classList.remove('on'); $('#drawhint').textContent = '';
+  if (pending) { drawEditor(pending); show(pending, true); }
+}
+$('#dbuild').onclick = () => startDraw('b');
+$('#dpark').onclick = () => startDraw('parking');
+$('#ddone').onclick = () => endDraw(true);
+$('#dcancel').onclick = () => endDraw(false);
+$('#dreset').onclick = () => { if (!pending) return; try { localStorage.removeItem(editKey(pending.name)); } catch (e) {} applyEdits(pending); drawEditor(pending); show(pending, true); };
+
+function show(d, keepView) {
   pending = d;
+  if (!d._base) applyEdits(d);
   if (map && d.toLL) {
     if (layer) layer.remove();
-    const col = d.source === 'vworld' ? '#1e88e5' : d.auto ? '#ff9800' : '#e53935';
-    const polys = d.buildings.map(b => L.polygon(b.ring.map(([x, z]) => d.toLL(x, z)), { color: col, weight: 2, dashArray: d.auto ? '5 4' : null, fillOpacity: 0.35 }).bindTooltip(`${b.levels}층`));
-    layer = L.featureGroup(polys).addTo(map);
-    map.fitBounds(layer.getBounds(), { padding: [24, 24], maxZoom: 18 });
+    layer = L.featureGroup(d.buildings.map(b => L.polygon(b.ring.map(([x, z]) => d.toLL(x, z)), { opacity: 0, fillOpacity: 0 })));
+    drawEditor(d);
+    if (!keepView) map.fitBounds(L.featureGroup(d.site.map(r => L.polygon(r.map(([x, z]) => d.toLL(x, z))))).getBounds(), { padding: [20, 20], maxZoom: 18 });
+    $('#edbar').hidden = false;
   }
   const top = Math.max(...d.buildings.map(b => b.levels));
   const src = d.source === 'vworld' ? '실제 건물(브이월드)' : d.auto ? '건물 정보가 없어 자동 배치' : '건물: 오픈스트리트맵';
@@ -340,7 +477,10 @@ $('#demo').onclick = () => { audio(); startPlaying(demoSchool($('#dname').value.
 try {
   map = L.map('map').setView([37.5665, 126.978], 12);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap 기여자' }).addTo(map);
-  map.on('click', e => loadAt(+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)));
+  map.on('click', e => {
+    if (draw) { draw.pts.push([e.latlng.lat, e.latlng.lng]); drawEditor(pending); return; }
+    loadAt(+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6));
+  });
 } catch (e) { $('#map').textContent = '지도를 불러오지 못했어.'; }
 
 /* ---------- 타격감: 코인 숫자 튀어오르기, 화면 번쩍 ---------- */

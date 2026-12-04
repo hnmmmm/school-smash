@@ -1,5 +1,5 @@
 // 돈(코인), 산 무기, 스킬 트리, 학교를 부순 횟수. 이 브라우저에만 저장된다
-import { S } from './state.js';
+import { S } from './state.js?v=20261205015818';
 
 const SAVE = 'ss-save-v1';
 const base = { coins: 0, owned: ['ball', 'hammer'], clears: 0, bangsan: 0, secret: false, earned: 0, skills: {} };

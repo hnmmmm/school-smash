@@ -1,6 +1,6 @@
 // 지도 데이터 가져오기 → 학교와 주변 동네 데이터로 바꾸기
 // 학교 건물 정보가 없으면 부지 안에 학교를 자동으로 짓고, 주변 건물이 적으면 동네를 만들어 채운다
-import { seeded, polyArea, inside, centroid, segDist, clamp } from './state.js';
+import { seeded, polyArea, inside, centroid, segDist, clamp } from './state.js?v=20261205015818';
 
 const SCH = /^(school|university|college|kindergarten)$/;
 
@@ -114,11 +114,15 @@ const ROADW = { motorway: 22, trunk: 18, primary: 16, secondary: 13, tertiary: 1
 
 /* ---------- 주변 동네 (지도 데이터) ---------- */
 function cityFrom(els, P, siteRings, rng) {
-  const city = { buildings: [], roads: [], trees: [], parks: [] };
+  const city = { buildings: [], roads: [], trees: [], parks: [], parking: [] };
   const inSite = (x, z, m = 0) => siteRings.some(r => inside(r, x, z)) || (m > 0 && siteRings.some(r => r.some((p, i) => segDist(x, z, p[0], p[1], r[(i + 1) % r.length][0], r[(i + 1) % r.length][1]) < m)));
   for (const el of els) {
     const t = el.tags; if (!t) continue;
     if (el.type === 'node') { if (t.natural === 'tree') city.trees.push(P.f(el.lat, el.lon)); continue; }
+    if (t.amenity === 'parking' && el.type !== 'node') {
+      for (const r of ringsOf(el)) { const ring = clean(r.map(([a, b]) => P.f(a, b))); if (ring.length > 2) city.parking.push(ring); }
+      continue;
+    }
     if (t.highway && ROADW[t.highway] && el.geometry) {
       const pts = clean(el.geometry.map(g => P.f(g.lat, g.lon)), false);
       if (pts.length > 1) city.roads.push({ pts, w: ROADW[t.highway] * (t.lanes ? clamp(+t.lanes / 2, 0.7, 2) : 1) });
@@ -275,6 +279,8 @@ function finalize(d, P) {
   d.city.buildings.forEach(b => b.ring = sh(b.ring));
   d.city.roads.forEach(r => r.pts = sh(r.pts));
   d.city.parks = d.city.parks.map(sh);
+  d.city.parking = (d.city.parking || []).map(sh);
+  d.parking = d.city.parking.filter(r => { const [x, z] = centroid(r); return d.site.some(s => inside(s, x, z) || s.some(p => Math.hypot(p[0] - x, p[1] - z) < 45)); });
   d.city.trees = sh(d.city.trees).filter(([x, z]) => Math.hypot(x, z) < 430);
   d.city.buildings = d.city.buildings.filter(b => Math.hypot(...centroid(b.ring)) < 440);
   d.radius = Math.max(50, Math.hypot(x1 - x0, z1 - z0) / 2);
@@ -316,7 +322,28 @@ function vwByName(vw, name, la, lo) {
 }
 
 /* ---------- 지도 데이터 → 학교 ---------- */
-export function parseArea(els, la, lo, name, vw) {
+// 학교 건물이 놓인 땅의 지번(pnu) 찾기: 이름이 맞는 건물 → 클릭한 부지 안의 가장 큰 건물
+export function schoolPnu(bi, els, name, la, lo) {
+  if (!bi || !bi.length) return '';
+  const nm = nrm(name), dist = b => { const c = b.ring[0]; return Math.hypot((c[0] - la) * 110540, (c[1] - lo) * 88000); };
+  const named = bi.filter(b => { const n = nrm(b.name); return n && nm.length >= 3 && (n.includes(nm) || (n.length >= 4 && /학교/.test(n) && nm.includes(n))) && dist(b) < 450; }).sort((a, b) => dist(a) - dist(b));
+  if (named.length) return named[0].pnu;
+  const sites = els.filter(el => el.tags && SCH.test(el.tags.amenity || '')).flatMap(el => ringsOf(el));
+  const inLL = (r, p) => inside(r.map(([a, b]) => [b, a]), p[1], p[0]);
+  const site = sites.find(r => inLL(r, [la, lo]));
+  if (!site) return '';
+  const inner = bi.filter(b => inLL(site, b.ring[0])).sort((a, b) => b.area - a.area);
+  return inner.length ? inner[0].pnu : '';
+}
+function biLevels(b, area) {
+  const gym = /체육관|강당|다목적|체육/.test(b.name + b.sub);
+  const fl = b.floors || (b.height > 2 ? Math.round(b.height / 3.6) : 0);
+  if (fl > 0) return { levels: clamp(fl, 1, 8), fh: gym && fl <= 2 ? (fl === 1 ? 9 : 6) : 3.6, kind: gym ? 'gym' : 'b' };
+  if (area < 60) return { levels: 1, fh: 3.2, kind: 'b', est: true };
+  if (area < 220) return { levels: 2, fh: 3.6, kind: 'b', est: true };
+  return { levels: 3, fh: 3.6, kind: 'b', est: true };
+}
+export function parseArea(els, la, lo, name, vw, ex = {}) {
   const sites = els.filter(el => el.tags && SCH.test(el.tags.amenity || '')).map(el => ({ el, rings: ringsOf(el) })).filter(s => s.rings.length);
   const inLL = (r, p) => inside(r.map(([a, b]) => [b, a]), p[1], p[0]);
   const cenLL = r => r.reduce((a, p) => [a[0] + p[0] / r.length, a[1] + p[1] / r.length], [0, 0]);
@@ -335,6 +362,8 @@ export function parseArea(els, la, lo, name, vw) {
       site = { el: { type: 'pseudo', tags: { name } }, rings: [[[a0 - pa, o0 - po], [a0 - pa, o1 + po], [a1 + pa, o1 + po], [a1 + pa, o0 - po]]] };
     }
   }
+  // 지적도의 학교 땅 경계가 있으면 그게 진짜 부지 (담장도 이 선을 따라간다)
+  if (ex.parcel && ex.parcel.length) site = { el: site ? site.el : { type: 'pseudo', tags: { name } }, rings: ex.parcel, parcel: true };
   if (!site) return { noSchool: true };
   const t = site.el.tags, [lat0, lon0] = cenLL(site.rings[0]), P = projector(lat0, lon0);
   const rng = seeded(t.name || name || 'school');
@@ -369,6 +398,21 @@ export function parseArea(els, la, lo, name, vw) {
     }
     if (vb.length) { buildings.length = 0; buildings.push(...vb); source = 'vworld'; }
   }
+  // 건물통합정보: 같은 지번의 건물 전부 (별관·체육관·창고까지)
+  const schoolBi = new Set();
+  if (ex.bi && ex.pnu) {
+    const nm = nrm(name), bb = [];
+    for (const b of ex.bi) {
+      const n = nrm(b.name), mine = b.pnu === ex.pnu || (n && nm.length >= 3 && n.includes(nm));
+      if (!mine) continue;
+      const ring = clean(b.ring.map(([a, c]) => P.f(a, c))); if (ring.length < 3) continue;
+      const area = Math.abs(polyArea(ring)); if (area < 12) continue;
+      if (Math.hypot(...centroid(ring)) > 400) continue;
+      schoolBi.add(b);
+      bb.push({ ring, area, label: [b.name, b.sub].filter(Boolean).join(' ') || '이름 없는 건물', ...biLevels(b, area) });
+    }
+    if (bb.length) { buildings.length = 0; buildings.push(...bb); source = 'vworld'; }
+  }
   let auto = false;
   if (!buildings.length) {
     auto = true;
@@ -386,7 +430,15 @@ export function parseArea(els, la, lo, name, vw) {
   }
   const city = cityFrom(els, P, siteRings, rng);
   if (vw && vw.length) { const vc = vwCity(vw, P, inSite, rng); if (vc.length) city.buildings = vc; }
-  const d = { name: t.name || name || '이름 없는 학교', osm: true, auto, source: auto ? 'auto' : source, vworld: !!(vw && vw.length), buildings, site: siteRings, pitches, city };
+  if (ex.bi && ex.bi.length) {
+    // 가까운 동네는 건물통합정보(더 촘촘), 먼 곳은 도로명주소 건물
+    const others = ex.bi.filter(b => !schoolBi.has(b)).map(b => ({ ...b, floors: b.floors || (b.height > 2 ? Math.round(b.height / 3) : 0) }));
+    const near = vwCity(others, P, inSite, rng);
+    let r = 0; for (const b of near) r = Math.max(r, Math.hypot(...centroid(b.ring)));
+    const far = city.buildings.filter(b => Math.hypot(...centroid(b.ring)) > r - 20);
+    city.buildings = near.concat(far);
+  }
+  const d = { name: t.name || name || '이름 없는 학교', osm: true, parcel: !!site.parcel, auto, source: auto ? 'auto' : source, vworld: !!(vw && vw.length), buildings, site: siteRings, pitches, city };
   genCity(d, rng);
   return finalize(d, P);
 }
@@ -414,7 +466,7 @@ export function demoSchool(name) {
     ],
     site: [[[-78, -84], [90, -84], [90, 62], [-78, 62]]],
     pitches: [{ ring: [[-40, -74], [64, -74], [64, -22], [-40, -22]], surface: 'dirt' }],
-    city: { buildings: [], roads: [], trees: [], parks: [] },
+    city: { buildings: [], roads: [], trees: [], parks: [], parking: [] },
   };
   genCity(d, rng);
   return finalize(d, null);

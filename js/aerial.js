@@ -1,6 +1,6 @@
 // 브이월드 항공사진(위성영상) 타일을 이어 붙여서 학교와 동네 바닥에 깐다.
 // 사진에서 건물 자리의 색을 뽑아 지붕 색으로도 쓴다.
-import { getKey } from './vworld.js';
+import { getKey } from './vworld.js?v=20261205015818';
 
 function tileXY(la, lo, z) {
   const n = 2 ** z, r = la * Math.PI / 180;

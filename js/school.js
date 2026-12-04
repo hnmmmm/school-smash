@@ -1,13 +1,13 @@
 // 학교 건물: 블록 생성, 물리 세계, 내구도(HP), 받침 계산(무너짐)
 import * as THREE from 'three';
 import RAPIER from 'rapier';
-import { S, rnd, polyArea, inside, clamp } from './state.js';
-import { scene, frame as frameCamera, camera } from './engine.js';
-import { T, boxMapped, windowMapped } from './textures.js';
-import { dust, shards, crash, glassSfx, shake, clearDecals, dustFx, bitFx, fireFx, sparks, COL, impact } from './fx.js';
+import { S, rnd, polyArea, inside, clamp } from './state.js?v=20261205015818';
+import { scene, frame as frameCamera, camera } from './engine.js?v=20261205015818';
+import { T, boxMapped, windowMapped } from './textures.js?v=20261205015818';
+import { dust, shards, crash, glassSfx, shake, clearDecals, dustFx, bitFx, fireFx, sparks, COL, impact } from './fx.js?v=20261205015818';
 const CHIP = [new THREE.Color(0xb7b0a4), new THREE.Color(0x8f877b), new THREE.Color(0xa4553c)];
-import { buildCity, knockTrees } from './city.js';
-import { E } from './economy.js';
+import { buildCity, knockTrees } from './city.js?v=20261205015818';
+import { E } from './economy.js?v=20261205015818';
 
 const ST = 0.32, T_ = 0.4, MAXC = 60, BUDGET = 6800;
 // 종류별 내구도. armor = 파편이 부딪혀도 이 정도 충격까지는 안 깨짐
@@ -19,22 +19,22 @@ export const KIND = {
 };
 // 건물 외관 스타일 (참고: 붉은 벽돌 + 짙은 회색 금속 기둥 + 큰 창의 요즘 학교)
 const STYLES = [
-  { wall: 'brick', wt: 0xffffff, low: 'brick', lt: 0xffffff, pil: 'panel', pt: 0x3b4047, par: 0x30353b, roof: 0x7a8f7c },
-  { wall: 'render', wt: 0xf0e6d2, low: 'brick', lt: 0xf2d6c8, pil: 'render', pt: 0xe2d3b8, par: 0x7d4434, roof: 0x5f8d68 },
+  { wall: 'brick', wt: 0xffffff, low: 'brick', lt: 0xffffff, pil: 'panel', pt: 0x3b4047, par: 0x30353b, roof: 0x7a8f7c, acc: 0x2f5fb3 },
+  { acc: 0xc4512f, wall: 'render', wt: 0xf0e6d2, low: 'brick', lt: 0xf2d6c8, pil: 'render', pt: 0xe2d3b8, par: 0x7d4434, roof: 0x5f8d68 },
   { wall: 'brick', wt: 0xc7aa98, low: 'brick', lt: 0xc7aa98, pil: 'panel', pt: 0x2e3339, par: 0x2a2e33, roof: 0x7f8b90 },
-  { wall: 'render', wt: 0xf5f3ee, low: 'render', lt: 0xd9d8d3, pil: 'panel', pt: 0x48596b, par: 0x3c4a58, roof: 0x6c8a73 },
+  { wall: 'render', wt: 0xf5f3ee, low: 'render', lt: 0xd9d8d3, pil: 'panel', pt: 0x48596b, par: 0x3c4a58, roof: 0x6c8a73, acc: 0xd06a2a },
 ];
 // 직접 고르는 외벽 스타일
 export const WALL_STYLES = {
-  red: { label: '붉은 벽돌', wall: 'brick', wt: 0xffffff, low: 'brick', lt: 0xffffff, pil: 'panel', pt: 0x3b4047, par: 0x30353b, roof: 0x7a8f7c },
-  brown: { label: '갈색 벽돌', wall: 'brick', wt: 0xb59684, low: 'brick', lt: 0xb59684, pil: 'panel', pt: 0x2e3339, par: 0x2a2e33, roof: 0x7f8b90 },
-  cream: { label: '크림', wall: 'render', wt: 0xf0e6d2, low: 'brick', lt: 0xf2d6c8, pil: 'render', pt: 0xe2d3b8, par: 0x7d4434, roof: 0x5f8d68 },
-  white: { label: '흰색', wall: 'render', wt: 0xf7f6f2, low: 'render', lt: 0xdedcd6, pil: 'panel', pt: 0x48596b, par: 0x3c4a58, roof: 0x6c8a73 },
-  gray: { label: '회색', wall: 'render', wt: 0xc4c6c7, low: 'render', lt: 0xa9abad, pil: 'panel', pt: 0x4b5157, par: 0x3a3f45, roof: 0x77807c },
-  yellow: { label: '연노랑', wall: 'render', wt: 0xf3e2a2, low: 'brick', lt: 0xf2d6c8, pil: 'render', pt: 0xe9d38a, par: 0x8a5a32, roof: 0x5f8d68 },
-  pink: { label: '연분홍', wall: 'render', wt: 0xf2cfc6, low: 'render', lt: 0xe2b5aa, pil: 'render', pt: 0xe8bdb1, par: 0x8d4b45, roof: 0x6c8a73 },
-  sky: { label: '하늘색', wall: 'render', wt: 0xd3e4f1, low: 'render', lt: 0xb7cde0, pil: 'panel', pt: 0x3f5f7a, par: 0x34506a, roof: 0x6c8a73 },
-  orange: { label: '주황 벽돌', wall: 'brick', wt: 0xffd6b0, low: 'brick', lt: 0xffd6b0, pil: 'render', pt: 0xece6dc, par: 0x5b3a26, roof: 0x7a8f7c },
+  red: { acc: 0x2f5fb3, label: '붉은 벽돌', wall: 'brick', wt: 0xffffff, low: 'brick', lt: 0xffffff, pil: 'panel', pt: 0x3b4047, par: 0x30353b, roof: 0x7a8f7c },
+  brown: { acc: 0xd8b04a, label: '갈색 벽돌', wall: 'brick', wt: 0xb59684, low: 'brick', lt: 0xb59684, pil: 'panel', pt: 0x2e3339, par: 0x2a2e33, roof: 0x7f8b90 },
+  cream: { acc: 0xc4512f, label: '크림', wall: 'render', wt: 0xf0e6d2, low: 'brick', lt: 0xf2d6c8, pil: 'render', pt: 0xe2d3b8, par: 0x7d4434, roof: 0x5f8d68 },
+  white: { acc: 0x2f5fb3, label: '흰색', wall: 'render', wt: 0xf7f6f2, low: 'render', lt: 0xdedcd6, pil: 'panel', pt: 0x48596b, par: 0x3c4a58, roof: 0x6c8a73 },
+  gray: { acc: 0xd9792b, label: '회색', wall: 'render', wt: 0xc4c6c7, low: 'render', lt: 0xa9abad, pil: 'panel', pt: 0x4b5157, par: 0x3a3f45, roof: 0x77807c },
+  yellow: { acc: 0x3e6db5, label: '연노랑', wall: 'render', wt: 0xf3e2a2, low: 'brick', lt: 0xf2d6c8, pil: 'render', pt: 0xe9d38a, par: 0x8a5a32, roof: 0x5f8d68 },
+  pink: { acc: 0x4f7f5f, label: '연분홍', wall: 'render', wt: 0xf2cfc6, low: 'render', lt: 0xe2b5aa, pil: 'render', pt: 0xe8bdb1, par: 0x8d4b45, roof: 0x6c8a73 },
+  sky: { acc: 0x2f5fb3, label: '하늘색', wall: 'render', wt: 0xd3e4f1, low: 'render', lt: 0xb7cde0, pil: 'panel', pt: 0x3f5f7a, par: 0x34506a, roof: 0x6c8a73 },
+  orange: { acc: 0x2f5fb3, label: '주황 벽돌', wall: 'brick', wt: 0xffd6b0, low: 'brick', lt: 0xffd6b0, pil: 'render', pt: 0xece6dc, par: 0x5b3a26, roof: 0x7a8f7c },
 };
 const GYM = { wall: 'brick', wt: 0xffffff, low: 'brick', lt: 0xffffff, pil: 'panel', pt: 0x3b4047, par: 0x30353b, roof: 0xdde1e4 };
 const MATS = {
@@ -58,9 +58,10 @@ function mk(kind, mat, x, y, z, hx, hy, hz, q, tint, off, v = 0) {
 function genBlocks(data, bw, tile) {
   const out = [];
   data.buildings.forEach((bd, bi) => {
-    const pick = data.style && WALL_STYLES[data.style];
+    const pick = data.style === 'custom' && data.custom ? data.custom : data.style && WALL_STYLES[data.style];
     const st = pick ? (bd.kind === 'gym' ? { ...pick, roof: GYM.roof } : pick) : bd.kind === 'gym' ? GYM : STYLES[(bi + (data.name || '').length) % STYLES.length];
-    const roofCol = bd.roofColor ? new THREE.Color(...bd.roofColor) : C(st.roof);
+    const roofCol = pick && pick.roofSet ? C(pick.roof) : bd.roofColor ? new THREE.Color(...bd.roofColor) : C(st.roof);
+    const acc = st.acc != null ? C(st.acc) : null;
     const wt = C(st.wt), lt = C(st.lt), pt = C(st.pt), part = C(st.par);
     const ring = bd.ring, n = ring.length, sg = polyArea(ring) > 0 ? 1 : -1;
     let longest = 0, le = 0;
@@ -91,7 +92,8 @@ function genBlocks(data, bw, tile) {
           const curtain = E === curtainEdge && (k === cStart || k === cStart + 1);
           const entrance = f === 0 && E === curtainEdge && !curtain && Math.abs(k - (E.cnt - 1) / 2) < 1;
           const pillar = !curtain && !entrance && k % 3 === 0;
-          if (pillar) out.push(mk('col', st.pil, cx, base + avail / 2, cz, E.w / 2, avail / 2, T_ / 2 + 0.06, E.q, pt, [uo, base + avail / 2]));
+          const accent = acc && !gym && (k === 0 || k >= E.cnt - 2 || (E === curtainEdge && Math.abs(k - cStart) <= 3));
+          if (pillar) out.push(mk('col', accent ? 'panel' : st.pil, cx, base + avail / 2, cz, E.w / 2, avail / 2, T_ / 2 + 0.06, E.q, accent ? acc : pt, [uo, base + avail / 2]));
           else if (curtain || entrance) out.push(mk('glass', 'glass', cx, base + avail / 2, cz, E.w / 2, avail / 2, T_ * 0.3, E.q, C(0xffffff), [0, 0], curtain ? 1 : 0));
           else {
             out.push(mk('wall', st.low, cx, base + lowH / 2, cz, E.w / 2, lowH / 2, T_ / 2, E.q, lt, [uo, base + lowH / 2]));
@@ -116,6 +118,22 @@ function genBlocks(data, bw, tile) {
         out.push(mk('wall', 'panel', cx, ptop + 0.9 + bd.fh * 0.9 + 0.3, cz, E.w / 2 + 0.2, 0.3, 1.8, E.q, part, [E.along + al, 0]));
         out.push(mk('wall', 'panel', cx, ptop + 0.45, cz, E.w / 2, 0.45, 1.6, E.q, part, [E.along + al, 0]));
       }
+    }
+    // 현관 캐노피 (입구 위 차양)
+    if (curtainEdge && !gym && bd.levels >= 2) {
+      const E = curtainEdge, km = (E.cnt - 1) / 2, al = T_ + (km + 0.5) * E.w;
+      const cx = E.a[0] + E.dx * al - E.ix * 1.7, cz = E.a[1] + E.dz * al - E.iz * 1.7;
+      out.push(mk('slab', 'panel', cx, 3.25, cz, E.w * 1.1, 0.18, 1.7, E.q, acc || part, [0, 0]));
+    }
+    // 옥상 실외기·물탱크
+    if (!gym && bd.levels >= 2) {
+      let gx = 0, gz = 0; for (const [x, z] of ring) { gx += x; gz += z; } gx /= n; gz /= n;
+      const spots = [[gx, gz], ...ring.filter((_, i) => i % Math.max(1, Math.floor(n / 3)) === 0).map(([x, z]) => [gx + (x - gx) * 0.55, gz + (z - gz) * 0.55])].slice(0, 4);
+      spots.forEach(([x, z], i) => {
+        if (!inside(ring, x, z)) return;
+        if (i === 0) out.push(mk('wall', 'panel', x, ptop + 1.3, z, 1.6, 1.3, 1.6, curtainEdge ? curtainEdge.q : qY(0), C(0x3f74b5), [0, 0]));
+        else out.push(mk('wall', 'panel', x, ptop + 0.75, z, 1.2, 0.75, 0.9, curtainEdge ? curtainEdge.q : qY(0), C(0xd6d9dc), [0, 0]));
+      });
     }
     // 층 바닥과 지붕: 가장 긴 벽 방향으로 격자
     const a0 = ring[le], b0 = ring[(le + 1) % n], phi = Math.atan2(b0[1] - a0[1], b0[0] - a0[0]);
@@ -357,6 +375,14 @@ export function damageAt(p, r, dmg, opts = {}) {
   }
   if (glass) glassSfx();
   if (n) { wakeNear(p, r + 8); impact(p, n); }
+  // 주차된 차도 날아간다
+  for (const c of S.W.cars || []) {
+    const t = c.body.translation(), dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d = Math.hypot(dx, dy, dz);
+    if (d > r + 3) continue;
+    const k = Math.min(18, dmg / 12) * (1 - d / (r + 3)) * c.body.mass(), inv = 1 / (d || 1);
+    c.body.applyImpulse({ x: dx * inv * k + bias.x * 0.3 * c.body.mass(), y: k * 0.6 + Math.max(0, bias.y) * 0.3 * c.body.mass(), z: dz * inv * k + bias.z * 0.3 * c.body.mass() }, true);
+    c.body.applyTorqueImpulse({ x: rnd(k), y: rnd(k), z: rnd(k) }, true);
+  }
   knockTrees(p, r * 1.1, opts.bias);
   return n;
 }
@@ -411,6 +437,11 @@ export function syncDyn() {
     W.dyn[alive++] = b;
   }
   W.dyn.length = alive;
+  for (const c of W.cars || []) {
+    if (c.body.isSleeping()) continue;
+    const t = c.body.translation(), r = c.body.rotation();
+    c.mesh.position.set(t.x, t.y, t.z); c.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+  }
   updateSign();
 }
 function freeze(b) {

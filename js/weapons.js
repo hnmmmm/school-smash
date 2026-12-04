@@ -1,16 +1,16 @@
 // 무기 10종
 import * as THREE from 'three';
 import RAPIER from 'rapier';
-import { S, rnd, clamp } from './state.js';
-import { scene, camera } from './engine.js';
-import { T } from './textures.js';
-import { damageAt, queryBlocks, hurt, removeDyn, castPick, groundPoint, wakeNear } from './school.js';
-import { knockTrees } from './city.js';
-import { dust, sparks, COL, shake, crash, tone, noise, loop, decal, fireFx, dustFx, glassSfx } from './fx.js';
+import { S, rnd, clamp } from './state.js?v=20261205015818';
+import { scene, camera } from './engine.js?v=20261205015818';
+import { T } from './textures.js?v=20261205015818';
+import { damageAt, queryBlocks, hurt, removeDyn, castPick, groundPoint, wakeNear } from './school.js?v=20261205015818';
+import { knockTrees } from './city.js?v=20261205015818';
+import { dust, sparks, COL, shake, crash, tone, noise, loop, decal, fireFx, dustFx, glassSfx } from './fx.js?v=20261205015818';
 
-import { FX, WARM, g, camFlat, std, toastFn, setToast, forEachDyn, push, mlight, flash, llight } from './wcore.js';
-import { MORE } from './weapons2.js';
-import { E } from './economy.js';
+import { FX, WARM, g, camFlat, std, toastFn, setToast, forEachDyn, push, mlight, flash, llight } from './wcore.js?v=20261205015818';
+import { MORE } from './weapons2.js?v=20261205015818';
+import { E } from './economy.js?v=20261205015818';
 export { setToast };
 const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 

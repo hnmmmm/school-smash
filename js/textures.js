@@ -1,6 +1,6 @@
 // 캔버스로 그리는 재질 텍스처 (벽돌, 창문, 지붕, 바닥…) 와 블록용 셰이더
 import * as THREE from 'three';
-import { renderer } from './engine.js';
+import { renderer } from './engine.js?v=20261205015818';
 
 const ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 function cv(w, h = w) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
