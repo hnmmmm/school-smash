@@ -242,10 +242,10 @@ export function facade(mat, o) {
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, { uTarget: camTarget, uPer: { value: o.per }, uFloor: { value: o.floor }, uWx: { value: o.wx }, uWy0: { value: o.wy0 }, uWy1: { value: o.wy1 }, uSeed: { value: o.seed } });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * normal);');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; attribute vec3 roof; varying vec3 vRoof;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * normal); vRoof = roof;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uPer, uFloor, uWx, uWy0, uWy1, uSeed; uniform vec3 uTarget;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying vec3 vRoof; uniform float uPer, uFloor, uWx, uWy0, uWy1, uSeed; uniform vec3 uTarget;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         // 카메라와 학교 사이를 가리는 동네 건물은 잘라내서 학교가 보이게 한다
         {
@@ -265,7 +265,7 @@ export function facade(mat, o) {
           diffuseColor.rgb = mix(diffuseColor.rgb, gl, w);
           diffuseColor.rgb *= 1.0 - step(f.y, 0.05) * 0.15;
           fWin = w; fLit = w * step(0.88, h);
-        } else { diffuseColor.rgb *= 0.72; }`)
+        } else { diffuseColor.rgb = vRoof.x >= 0.0 ? vRoof : diffuseColor.rgb * 0.72; }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.12, fWin);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += fLit * vec3(1.0, 0.72, 0.42) * 0.9;');
   };

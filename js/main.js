@@ -4,7 +4,8 @@ import RAPIER from 'rapier';
 import { S } from './state.js';
 import { renderer, camera, controls, render, setQuality, Q, QUALITY, canvas } from './engine.js';
 import { dustFx, bitFx, fireFx, shake, audio, hit, tone } from './fx.js';
-import { buildSchool, stepPhysics, syncDyn, supportTick, groundPoint } from './school.js';
+import { buildSchool, stepPhysics, syncDyn, supportTick, groundPoint, WALL_STYLES } from './school.js';
+import { loadAerial } from './aerial.js';
 import { WEAPONS, selectWeapon, weaponDown, weaponUp, updateWeapons, setToast, prewarm, cdLeft } from './weapons.js';
 import { E, SKILLS, skillCost } from './economy.js';
 import { fetchArea, parseArea, buildAt, demoSchool } from './osm.js';
@@ -200,10 +201,38 @@ function build(d) {
 function rebuild() { if (S.DATA) build(S.DATA); }
 async function startPlaying(d) {
   S.playing = true; document.body.classList.add('play'); $('#start').classList.add('hide');
+  d.style = styleFor(d.name);
+  if (d.toLL && d.aerial === undefined) {
+    $('#load').classList.remove('hide'); loadMsg('항공사진 불러오는 중…');
+    try { d.aerial = await loadAerial(d, (a, b) => loadMsg(`항공사진 불러오는 중… ${a}/${b}`)); } catch (e) { d.aerial = null; }
+  }
   await build(d);
   pickWeapon(S.weapon);
   if (d.auto) toast('지도에 건물 정보가 없어서 학교를 자동으로 지었어', true);
   else if (d.source === 'vworld') toast('브이월드 실제 건물 윤곽과 층수로 지었어', true);
+}
+
+/* ---------- 우리 학교 외벽 색 (학교마다 기억) ---------- */
+const styleKey = n => 'ss-style-' + (n || '');
+function styleFor(name) { try { return localStorage.getItem(styleKey(name)) || ''; } catch (e) { return ''; } }
+function renderStyles(name) {
+  const box = $('#styles'); box.innerHTML = '';
+  const cur = styleFor(name);
+  const opts = [['', '자동', null], ...Object.entries(WALL_STYLES).map(([k, v]) => [k, v.label, v])];
+  for (const [k, label, v] of opts) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sw' + (k === cur ? ' on' : '');
+    const dot = document.createElement('i');
+    dot.style.background = v ? (v.wall === 'brick' ? `linear-gradient(135deg,#b5583c,#${v.wt.toString(16).padStart(6, '0')})` : '#' + v.wt.toString(16).padStart(6, '0')) : 'conic-gradient(#b5583c,#f0e6d2,#f7f6f2,#c4c6c7,#b5583c)';
+    const t = document.createElement('span'); t.textContent = label;
+    b.append(dot, t);
+    b.onclick = () => {
+      try { k ? localStorage.setItem(styleKey(name), k) : localStorage.removeItem(styleKey(name)); } catch (e) {}
+      renderStyles(name);
+      if (S.playing && S.DATA && S.DATA.name === name) { S.DATA.style = k; if (pctNow() < 5) rebuild(); else toast('외벽 색은 다시 세울 때 바뀌어', true); }
+    };
+    box.append(b);
+  }
+  $('#stylebox').hidden = false;
 }
 
 /* ---------- 브이월드 키 ---------- */
@@ -268,6 +297,7 @@ function show(d) {
   const src = d.source === 'vworld' ? '실제 건물(브이월드)' : d.auto ? '건물 정보가 없어 자동 배치' : '건물: 오픈스트리트맵';
   info(`${d.name} · 건물 ${d.buildings.length}개 · 최고 ${top}층 · ${src} · 주변 건물 ${d.city.buildings.length}채` + (vwErr ? ` · 브이월드 실패: ${vwErr}` : ''), !!vwErr);
   $('#go').disabled = false;
+  renderStyles(d.name);
 }
 async function search(q) {
   const box = $('#results'); box.innerHTML = ''; info('찾는 중…');

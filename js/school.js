@@ -24,6 +24,18 @@ const STYLES = [
   { wall: 'brick', wt: 0xc7aa98, low: 'brick', lt: 0xc7aa98, pil: 'panel', pt: 0x2e3339, par: 0x2a2e33, roof: 0x7f8b90 },
   { wall: 'render', wt: 0xf5f3ee, low: 'render', lt: 0xd9d8d3, pil: 'panel', pt: 0x48596b, par: 0x3c4a58, roof: 0x6c8a73 },
 ];
+// 직접 고르는 외벽 스타일
+export const WALL_STYLES = {
+  red: { label: '붉은 벽돌', wall: 'brick', wt: 0xffffff, low: 'brick', lt: 0xffffff, pil: 'panel', pt: 0x3b4047, par: 0x30353b, roof: 0x7a8f7c },
+  brown: { label: '갈색 벽돌', wall: 'brick', wt: 0xb59684, low: 'brick', lt: 0xb59684, pil: 'panel', pt: 0x2e3339, par: 0x2a2e33, roof: 0x7f8b90 },
+  cream: { label: '크림', wall: 'render', wt: 0xf0e6d2, low: 'brick', lt: 0xf2d6c8, pil: 'render', pt: 0xe2d3b8, par: 0x7d4434, roof: 0x5f8d68 },
+  white: { label: '흰색', wall: 'render', wt: 0xf7f6f2, low: 'render', lt: 0xdedcd6, pil: 'panel', pt: 0x48596b, par: 0x3c4a58, roof: 0x6c8a73 },
+  gray: { label: '회색', wall: 'render', wt: 0xc4c6c7, low: 'render', lt: 0xa9abad, pil: 'panel', pt: 0x4b5157, par: 0x3a3f45, roof: 0x77807c },
+  yellow: { label: '연노랑', wall: 'render', wt: 0xf3e2a2, low: 'brick', lt: 0xf2d6c8, pil: 'render', pt: 0xe9d38a, par: 0x8a5a32, roof: 0x5f8d68 },
+  pink: { label: '연분홍', wall: 'render', wt: 0xf2cfc6, low: 'render', lt: 0xe2b5aa, pil: 'render', pt: 0xe8bdb1, par: 0x8d4b45, roof: 0x6c8a73 },
+  sky: { label: '하늘색', wall: 'render', wt: 0xd3e4f1, low: 'render', lt: 0xb7cde0, pil: 'panel', pt: 0x3f5f7a, par: 0x34506a, roof: 0x6c8a73 },
+  orange: { label: '주황 벽돌', wall: 'brick', wt: 0xffd6b0, low: 'brick', lt: 0xffd6b0, pil: 'render', pt: 0xece6dc, par: 0x5b3a26, roof: 0x7a8f7c },
+};
 const GYM = { wall: 'brick', wt: 0xffffff, low: 'brick', lt: 0xffffff, pil: 'panel', pt: 0x3b4047, par: 0x30353b, roof: 0xdde1e4 };
 const MATS = {
   brick: boxMapped(new THREE.MeshStandardMaterial({ map: T.brick, bumpMap: T.brickBump, bumpScale: 1.4, roughness: 0.92 }), 2.04),
@@ -46,7 +58,9 @@ function mk(kind, mat, x, y, z, hx, hy, hz, q, tint, off, v = 0) {
 function genBlocks(data, bw, tile) {
   const out = [];
   data.buildings.forEach((bd, bi) => {
-    const st = bd.kind === 'gym' ? GYM : STYLES[(bi + (data.name || '').length) % STYLES.length];
+    const pick = data.style && WALL_STYLES[data.style];
+    const st = pick ? (bd.kind === 'gym' ? { ...pick, roof: GYM.roof } : pick) : bd.kind === 'gym' ? GYM : STYLES[(bi + (data.name || '').length) % STYLES.length];
+    const roofCol = bd.roofColor ? new THREE.Color(...bd.roofColor) : C(st.roof);
     const wt = C(st.wt), lt = C(st.lt), pt = C(st.pt), part = C(st.par);
     const ring = bd.ring, n = ring.length, sg = polyArea(ring) > 0 ? 1 : -1;
     let longest = 0, le = 0;
@@ -120,8 +134,8 @@ function genBlocks(data, bw, tile) {
         if (roofTop && gym) {
           const slope = -2 * rise * (v - vm) / (half * half), ang = Math.atan(slope);
           const q = qb.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -ang));
-          out.push(mk('slab', 'metal', x, top + arcY(v) + ST / 2, z, su / 2, ST / 2, sv / 2 / Math.cos(ang) + 0.05, q, C(st.roof), [u, v]));
-        } else out.push(mk('slab', roofTop ? 'roof' : 'slab', x, f * bd.fh + ST / 2, z, su / 2, ST / 2, sv / 2, qb, roofTop ? C(st.roof) : C(0xffffff), [u, v]));
+          out.push(mk('slab', 'metal', x, top + arcY(v) + ST / 2, z, su / 2, ST / 2, sv / 2 / Math.cos(ang) + 0.05, q, roofCol, [u, v]));
+        } else out.push(mk('slab', roofTop ? 'roof' : 'slab', x, f * bd.fh + ST / 2, z, su / 2, ST / 2, sv / 2, qb, roofTop ? roofCol : C(0xffffff), [u, v]));
       }
     }
     // 체육관 박공(둥근 지붕 밑 벽)

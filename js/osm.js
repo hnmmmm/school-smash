@@ -173,7 +173,7 @@ export function autoSchool(site) {
     // 운동장
     const pv1 = vTop - depth - (av0 > o.v0 + D * 0.45 ? 40 : 14), pv0 = o.v0 + m + 2;
     const pu0 = o.u0 + m + 22, pu1 = o.u1 - m - 4;
-    if (pv1 - pv0 > 25 && pu1 - pu0 > 40) { const p = place(rect(pu0, pv0, pu1, pv1)); if (p) pitches.push({ ring: p, surface: 'dirt' }); }
+    if (pv1 - pv0 > 25 && pu1 - pu0 > 40) { const p = place(rect(pu0, pv0, pu1, pv1)); if (p) pitches.push({ ring: p, surface: 'dirt', auto: true }); }
   }
   if (!buildings.length) {
     const [cx, cz] = centroid(site);
@@ -279,6 +279,7 @@ function finalize(d, P) {
   d.city.buildings = d.city.buildings.filter(b => Math.hypot(...centroid(b.ring)) < 440);
   d.radius = Math.max(50, Math.hypot(x1 - x0, z1 - z0) / 2);
   d.toLL = P ? (x, z) => P.inv(x + cx, z + cz) : null;
+  d.fromLL = P ? (la, lo) => { const [x, z] = P.f(la, lo); return [x - cx, z - cz]; } : null;
   d.gate = gateOf(d);
   return d;
 }
@@ -381,7 +382,7 @@ export function parseArea(els, la, lo, name, vw) {
   if (!pitches.length) {
     const big = siteRings.slice().sort((a, b) => Math.abs(polyArea(b)) - Math.abs(polyArea(a)))[0];
     const f = autoField(big, buildings);
-    if (f) pitches.push({ ring: f, surface: 'dirt' });
+    if (f) pitches.push({ ring: f, surface: 'dirt', auto: true });
   }
   const city = cityFrom(els, P, siteRings, rng);
   if (vw && vw.length) { const vc = vwCity(vw, P, inSite, rng); if (vc.length) city.buildings = vc; }

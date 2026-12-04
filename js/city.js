@@ -116,19 +116,30 @@ export function buildCity(d, group, world) {
   const gg = new THREE.PlaneGeometry(6000, 6000); gg.rotateX(-Math.PI / 2);
   const uvs = gg.attributes.uv; for (let i = 0; i < uvs.count; i++) uvs.setXY(i, (uvs.getX(i) - 0.5) * 6000, (uvs.getY(i) - 0.5) * 6000);
   const ground = new THREE.Mesh(gg, MAT.ground); ground.receiveShadow = true; group.add(ground);
-  for (const p of d.city.parks) group.add(shapeMesh(p, MAT.park, 0.02));
-  for (const r of d.site) group.add(shapeMesh(r, MAT.site, 0.04));
+  const A = d.aerial;
+  if (A) {
+    // 실제 항공사진: 넓은 범위(z17) 위에 학교 주변 고해상도(z19)
+    for (const [L, y, off] of [[A.outer, 0.02, 1], [A.inner, 0.05, 3]]) {
+      if (!L) continue;
+      const t = new THREE.CanvasTexture(L.canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(L.xe - L.xw, L.zs - L.zn), new THREE.MeshStandardMaterial({ map: t, roughness: 1, polygonOffset: true, polygonOffsetFactor: -off, polygonOffsetUnits: -off * 2 }));
+      m.rotation.x = -Math.PI / 2; m.position.set((L.xw + L.xe) / 2, y, (L.zn + L.zs) / 2); m.receiveShadow = true; group.add(m);
+    }
+  } else {
+    for (const p of d.city.parks) group.add(shapeMesh(p, MAT.park, 0.02));
+    for (const r of d.site) group.add(shapeMesh(r, MAT.site, 0.04));
+  }
   for (const p of d.pitches) {
-    group.add(shapeMesh(p.ring, p.surface === 'track' ? MAT.track : p.surface === 'turf' ? MAT.turf : MAT.dirt, 0.06));
+    if (!A) group.add(shapeMesh(p.ring, p.surface === 'track' ? MAT.track : p.surface === 'turf' ? MAT.turf : MAT.dirt, 0.06));
     const f = frameOf(p.ring), L = f.u1 - f.u0, D = f.v1 - f.v0;
-    if (L > 40 && D > 22 && p.surface !== 'track') addPitchDetails(group, f);
+    if (L > 40 && D > 22 && p.surface !== 'track' && !(A && p.auto)) addPitchDetails(group, f, !A);
   }
 
   // 도로: 보도 → 아스팔트 → 중앙 노란선
   const walks = ribbon(d.city.roads, r => r.w >= 6 ? r.w + 4 : 0, 0.05);
   const roads = ribbon(d.city.roads, r => r.w, 0.07);
   const lines = ribbon(d.city.roads, r => r.w >= 12 ? 0.35 : 0, 0.09);
-  for (const [g, m] of [[walks, MAT.walk], [roads, MAT.road], [lines, MAT.yellow]]) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; group.add(mesh); }
+  if (!A) for (const [g, m] of [[walks, MAT.walk], [roads, MAT.road], [lines, MAT.yellow]]) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; group.add(mesh); }
 
   // 동네 건물 (부술 수 없음, 충돌만)
   const geos = { apt: [], office: [], house: [] };
@@ -140,9 +151,11 @@ export function buildCity(d, group, world) {
       g = new THREE.ExtrudeGeometry(new THREE.Shape(b.ring.map(([x, z]) => new THREE.Vector2(x, -z))), { depth: h, bevelEnabled: false });
     } catch (e) { continue; }
     g.rotateX(-Math.PI / 2);
-    const col = C(TINT[b.type][k++ % 5]), n = g.attributes.position.count, ca = new Float32Array(n * 3);
+    const col = C(TINT[b.type][k++ % 5]), n = g.attributes.position.count, ca = new Float32Array(n * 3), ra = new Float32Array(n * 3).fill(-1);
     for (let i = 0; i < n; i++) { ca[i * 3] = col.r; ca[i * 3 + 1] = col.g; ca[i * 3 + 2] = col.b; }
+    if (b.roofColor) for (let i = 0; i < n; i++) { ra[i * 3] = b.roofColor[0]; ra[i * 3 + 1] = b.roofColor[1]; ra[i * 3 + 2] = b.roofColor[2]; }
     g.setAttribute('color', new THREE.BufferAttribute(ca, 3));
+    g.setAttribute('roof', new THREE.BufferAttribute(ra, 3));
     geos[b.type].push(g);
     const pts = []; for (const [x, z] of b.ring) pts.push(x, 0, z, x, h, z);
     const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(pts));
@@ -241,13 +254,13 @@ export function buildCity(d, group, world) {
   }
 }
 
-function addPitchDetails(group, f) {
+function addPitchDetails(group, f, lines = true) {
   const L = f.u1 - f.u0, D = f.v1 - f.v0, um = (f.u0 + f.u1) / 2, vm = (f.v0 + f.v1) / 2;
   // 흰 선
   const ins = 2.5, line = [[f.u0 + ins, f.v0 + ins], [f.u1 - ins, f.v0 + ins], [f.u1 - ins, f.v1 - ins], [f.u0 + ins, f.v1 - ins], [f.u0 + ins, f.v0 + ins]].map(([u, v]) => xz(f, u, v));
   const center = [[um, f.v0 + ins], [um, f.v1 - ins]].map(([u, v]) => xz(f, u, v));
   const circ = []; for (let i = 0; i <= 40; i++) { const a = i / 40 * Math.PI * 2, r = Math.min(9, D * 0.18); circ.push(xz(f, um + Math.cos(a) * r, vm + Math.sin(a) * r)); }
-  group.add(new THREE.Mesh(ribbon([{ pts: line }, { pts: center }, { pts: circ }], () => 0.18, 0.09), MAT.chalk));
+  if (lines) group.add(new THREE.Mesh(ribbon([{ pts: line }, { pts: center }, { pts: circ }], () => 0.18, 0.09), MAT.chalk));
   // 골대
   for (const side of [0, 1]) {
     const g = goal();

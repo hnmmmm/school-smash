@@ -41,6 +41,14 @@ input:focus,button:focus-visible{outline:3px solid var(--hz);outline-offset:1px}
 #vwstate{font-size:12px;opacity:.85}
 .between{justify-content:space-between;align-items:center}
 .link{background:none;border:0;color:var(--chalk);opacity:.7;text-decoration:underline;font-size:12px;min-height:32px}
+#stylebox{flex:none}
+#stylebox[hidden]{display:none}
+.slabel{font-weight:700;font-size:14px;margin-bottom:6px}
+.slabel small{font-weight:400;opacity:.7;font-size:12px}
+#styles{display:flex;flex-wrap:wrap;gap:6px}
+.sw{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 10px 0 6px;border-radius:18px;border:2px solid rgba(244,241,230,.3);background:rgba(0,0,0,.2);color:var(--chalk);font-size:13px}
+.sw i{width:22px;height:22px;border-radius:50%;border:2px solid rgba(0,0,0,.35)}
+.sw.on{border-color:var(--hz);background:rgba(255,212,0,.15)}
 #results{display:flex;flex-direction:column;gap:4px;max-height:170px;overflow:auto;flex:none}
 #results:empty{display:none}
 #results button{text-align:left;background:rgba(0,0,0,.2);border:0;color:var(--chalk);padding:8px 10px;border-radius:5px;font-size:14px}
